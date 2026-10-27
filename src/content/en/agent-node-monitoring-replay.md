@@ -1,46 +1,59 @@
 ---
-title: Keeping an Execution Record for the Agent: Node Monitoring and Replay in the Smart Cockpit
-excerpt: Add an ordered execution record to the full customer service graph: RAG, images, MCP, tool loops, expert collaboration, and human recovery can all be inspected. Then replay using event prefixes to distinguish observation, review, and continued execution.
+title: Node Monitoring and Timeline Replay for the Smart Cockpit Agent
+excerpt: Addressing the practical debugging question of whether an agent actually called downstream APIs, using an ordered event stream for live node monitoring and frontend prefix replay while handling loop span pairing, SSE subscription races, and thread limits.
 ---
 
-After the workflow could return correct answers, I ran into a very practical problem: during technical sharing, the audience saw "599 yuan can be refunded" but still didn't know how it got there. Was the order actually checked? Why did it switch tools in the second round? What information did each of the three experts receive?
+Once the Smart Cockpit workflow started returning answers, I ran into a practical question during internal demos and joint debugging: when the page shows "599 yuan refundable," viewers still want to know how that number was produced. Did it actually query the order service? Why did round two switch tools? What inputs did each of the three specialists receive?
 
-Backend logs could be checked, but when explaining, switching back and forth between the terminal and the web page quickly pulled attention away. So I added a structured execution record to the Smart Cockpit's Graph workbench: node transitions can be seen in real time, and after completion, you can pause at a certain step to see input and output. This article mainly records several easily confused boundaries in the implementation process.
+Checking backend logs in a terminal works, but jumping back and forth between console output and the browser breaks the flow of explanation and slows down troubleshooting. When merging the workflow into the Smart Cockpit ([enterprise-ai-cockpit repository](https://github.com/caibinice/enterprise-ai-cockpit)), I added a structured execution record to the workbench so node transitions can be observed live and inspected step by step afterward.
 
-The recorded object is the complete customer service main graph, not just the tool loop and multiple Agents highlighted during the demo. RAG, images, reports, human takeover, and the two feedback loops all pass through the same node wrapper and enter the same event sequence. Only then can the difference between "directly obtaining evidence" and "going through another round after failure" be compared in the same interface.
+The record covers the entire customer-service main graph, not just the tool loop and multi-agent branches. RAG, image understanding, MCP report queries, human handoff, and both feedback retry paths pass through the same node wrapper into a single ordered event sequence, making it straightforward to compare a direct hit against a retry loop in the same view.
 
-## First distinguish monitoring, replay, and recovery
+## Separating live monitoring, timeline replay, and human recovery
 
-![Smart Cockpit node graph and detail panel: highlights come from actual execution events](/images/cockpit-agent-monitor.png)
+At its core, node monitoring and replay rely on an append-only list of ordered execution events rather than a heavy distributed tracing stack or state-machine rewind engine.
 
-**Monitoring** is observing a task that the backend is executing. **Replay** is browsing existing records; the backend will not query orders or call models again. **Human recovery** submits new information and lets the backend continue executing the recovery graph, which generates new events.
+![Agent execution event flow from SSE and history storage into the frontend event array](/images/agent-monitoring-event-flow.svg)
 
-"Pause replay" on the page only stops the frontend cursor; only "Stop current workflow" requests backend cancellation of the task. To avoid misunderstanding, "current status" in the details is also clearly marked as the latest status: it will not roll back with replay. Input and output of historical nodes can be viewed, but this version is not yet full state time-travel, and even less is it re-executing business logic from an arbitrary node.
+Before wiring up the UI, three operations need clear boundaries:
 
-## First check whether the record is sufficient from eight entry points
+| Mode | What changes | Advances backend execution? |
+|---|---|---|
+| Live monitoring | Appends incoming SSE events and updates the view | Yes. The backend Graph is running; the browser only observes |
+| Timeline replay | Moves the truncation `cursor` on the frontend event array | No. Reads recorded events without calling models, HTTP APIs, or MCP tools |
+| Human recovery | Submits staff review notes to run `HumanResumeGraph` | Yes. Resumes a waiting run and emits new events |
 
-When accepting this, I didn't just look at whether nodes turned green, but looked for what actually happened according to scenarios:
+![Smart Cockpit node graph and detail panel highlighted from execution events](/images/cockpit-agent-monitor.png)
 
-| Scenario | What to verify in the same record |
+Keeping these separate avoids UI ambiguity:
+- "Pause replay" only stops the frontend playback timer without interrupting a running backend task;
+- "Stop current workflow" explicitly asks the backend to cancel the active run;
+- "Current status" in the detail panel always reflects the latest run state rather than rolling back with the replay cursor. Historical node inputs and outputs can be inspected, though this version replays recorded snapshots rather than re-executing arbitrary nodes.
+
+## Verifying the record across eight scenario entries
+
+During acceptance testing, instead of only checking whether nodes turned green, I verified what could actually be inspected in the trace across all eight workbench scenarios:
+
+| Scenario | What is verified in the trace |
 |---|---|
-| Product knowledge RAG | Knowledge sources, scores, and queries returned by `retrieve`; which evidence the answer used |
-| Images and text | Whether `vision` image observations entered the next classification and retrieval context |
-| Enterprise report MCP | The actual report result of `report_mcp`, not the model claiming "already checked" |
-| Tool call loop | Tool name, parameters, observation result, and different Spans for each round of `tool_execute` |
-| Multi-Agent collaboration | Three expert paths, outer parent Span, subgraph nodes, and final aggregation |
-| Human takeover | `run.waiting`, handoff materials, `run.resumed`, and `human_reply`; prior actions are not repeated |
-| Feedback-driven re-retrieval | There is indeed `requery` between two `retrieve` calls, and the query text does change |
-| Tool exceptions and budget | Whether failed observations are retained; three rounds of recovery and two rounds of human handoff took different exits |
+| Product knowledge RAG | Knowledge sources, similarity scores, and queries returned by `retrieve`, plus cited evidence |
+| Images and text | Whether `vision` observations (such as fault code E02) entered downstream classification and retrieval |
+| Enterprise report MCP | Actual report payload from `report_mcp`, rather than the model claiming it checked |
+| Tool call loop | Tool name, arguments, observation result, duration, and distinct Span per `tool_execute` round |
+| Multi-Agent collaboration | Three specialist paths, outer parent Span, subgraph nodes, and final aggregation inputs |
+| Human takeover | `run.waiting`, handoff context, `run.resumed`, and `human_reply`, without repeating earlier steps |
+| Feedback-driven re-retrieval | A `requery` step between two `retrieve` calls with an updated query string |
+| Tool exceptions and budget | Failed observations retained in state; three-round recovery vs. two-round human handoff exits |
 
-After each scenario ended, I reopened history, exported JSON, and used the same replay bar to go back to zero, then advanced to the completion node. During replay, no new model calls or order requests appeared. Tasks in human waiting could also be stopped, avoiding a demo record that had already been abandoned but still hung in waiting status.
+After each run, I reopened history, exported JSON, reset the replay bar to zero, and stepped through to completion to confirm no new model or order requests were triggered. Waiting tasks can also be cancelled so abandoned demo runs do not stay stuck in a waiting state.
 
-Knowledge maintenance and sharing guide are workbench entry points, not two Agent nodes to be stuffed into the main graph: the former prepares retrievable materials, and the latter loads input. What needs monitoring is the execution facts after these inputs enter the Graph. Once this boundary is clear, page navigation, business execution, and call tracing are less likely to be mixed together.
+Knowledge maintenance and the guided tour remain workbench entry points rather than fake Agent nodes inside the main graph: one prepares retrievable documents and the other loads sample inputs, while monitoring tracks what happens after an input enters the Graph.
 
-## In the end I chose to record events rather than remotely manipulate node colors
+## Unified node wrapper and loop identifiers
 
-Nodes uniformly pass through a wrapper. When entering a node, input is recorded; when ending, returned increments and elapsed time are recorded; when an exception is thrown, failure is recorded. The same logic wraps the main graph and expert graphs, so monitoring code does not need to be repeatedly written in every business function.
+### Wrapping nodes instead of scattering log calls
 
-Below is trimmed-down logic, not a complete copyable class:
+Writing manual logging inside every node handler duplicates code and risks dropping completion events on uncaught exceptions. When registering nodes in `WorkflowEngine`, both the main graph and specialist subgraphs pass through a shared `wrapped` higher-order function:
 
 ```java
 String span = newSpanId();
@@ -57,36 +70,36 @@ try {
 }
 ```
 
-Model requests are recorded separately as started/completed/failed, along with model name, purpose, and token usage, with the parent Span pointing to the containing node. What is shown here is requests, public results, and structured decisions, not the model's internal thinking. The static definition of the graph is provided by `/api/workflow/graph`; node positions are preconfigured, and runtime events determine which edges were traversed and which node has completed.
+Model calls are recorded separately with started/completed/failed events, model name, purpose, and token usage, with `parentSpanId` pointing to the enclosing node. The UI displays requests, public outputs, and structured routing decisions rather than internal chain-of-thought. Static node coordinates come from `/api/workflow/graph`, while runtime events drive edge traversal and node status.
 
-I deliberately kept the term "state increment." `node.completed.output` only indicates which fields this node changed; if treated as the complete State, when reviewing later one may mistakenly think other fields were lost.
+`node.completed.output` intentionally stores only the returned state delta (`delta`). Treating a delta as the full `State` during inspection would make unmodified fields look as if they had been cleared.
 
-## In loops, node names are not enough
+### Pairing loop and subgraph executions beyond nodeId
 
-The tool branch passes through `tool_execute` twice, and the order expert also uses this name internally. If input and output are matched by nodeId, sooner or later the first round's input will be matched to the second round's result.
+In a tool loop, `tool_execute` runs multiple times, and the order specialist subgraph reuses the same node name internally. Matching start and completion events by `nodeId` alone would mix up round-one inputs with round-two outputs.
 
-Now the record contains several identifiers at different levels:
+Each event therefore carries six identifiers:
 
-| Field | What it distinguishes in the cockpit |
+| Field | Role in the cockpit |
 |---|---|
-| traceId | The entire run; in this project it is the same as Run ID |
-| nodeId | Business node, for example tool_execute |
-| spanId | This specific execution, not the permanent ID of this node |
-| parentSpanId | Which outer call a model request or child node belongs to |
-| path | Main graph root, or an expert path such as root/toolAgent[3] |
-| seq | Incrementing event sequence number within the same Run, used for resend and deduplication |
+| `traceId` | Identifies the entire run (matches Run ID in this project) |
+| `nodeId` | Logical node name, such as `tool_execute` |
+| `spanId` | Unique execution instance ID; repeated loop rounds get distinct `spanId`s |
+| `parentSpanId` | Links a model call or subgraph event to its enclosing call |
+| `path` | Graph path, `root` for the main graph or `root/toolAgent[3]` for a specialist |
+| `seq` | Monotonically increasing sequence number within a Run for replay catch-up and deduplication |
 
-Input and output are paired by **spanId + path**. Expert lifecycle markers reuse the outer specialist's Span, but the paths differ; when pairing, adding path prevents retrieving the outer complete state. The `[3]` in the path is the task sequence number for this run, not a fixed third position for the order expert.
+Inputs and outputs are paired by **`spanId + path`**. Specialist lifecycle markers share the outer `specialist` Span, so including `path` prevents pulling in the outer state snapshot; `[3]` indicates the task index in the current run rather than a hardcoded slot.
 
-This also made me change another habit: directly summing all durations. The outer specialist's elapsed time already includes the subgraph; summing parent and child together double-counts. Page end-to-end elapsed time uses the event interval, while node elapsed time describes a single call or cumulative situation for nodes with the same name; the two have different definitions.
+Duration metrics follow a similar rule: the outer `specialist` duration already includes its subgraph execution, so summing all node durations directly would double-count parent and child spans. End-to-end run latency uses the first-to-last event interval, while node latency reflects either a single span or cumulative time for same-named nodes.
 
-## From logs to SSE, the main concern is not missing a segment
+## Two SSE delivery details
 
-Each Run stores sequentially appended events in `RunStore`. `emit` allocates seq, appends the record, and notifies subscribers within the Run lock. New subscriptions also happen under this lock: first resend history after the cursor, then join real-time subscription.
+Each Run stores ordered events in `RunStore` and streams `Flux<ServerSentEvent<TraceEvent>>` over the cockpit's existing Spring WebFlux stack.
 
-This handles a small but real race: if the lock were released after resending history and the subscriber were registered only later, events arriving in between might be received by neither side.
+### Replaying history and subscribing under the same lock
 
-The cockpit's original backend is WebFlux, so during integration I did not continue using the demo project's MVC `SseEmitter`, but returned `Flux<ServerSentEvent<...>>`. The protocol is still simple:
+When a browser subscribes to an active run, the server replays events after the client cursor and registers the live listener inside the same `Run` lock. Splitting those two steps leaves a small window where an event emitted in between is neither in the history slice nor delivered to the new subscriber.
 
 ```text
 id: 19
@@ -94,15 +107,17 @@ event: trace
 data: {"seq":19,"type":"node.completed","nodeId":"tool_execute",...}
 ```
 
-The browser receives `trace` via `EventSource` and deduplicates by seq. On reconnection, the server takes the larger of `after` and `Last-Event-ID`, and only resends later events. During human waiting there are no business events; a 15-second heartbeat without ID keeps the proxy connection alive; after the five-minute stream ends, the browser can reconnect. The heartbeat does not advance the execution cursor.
+`EventSource` deduplicates incoming `trace` events by `seq`. On reconnect, the server takes the larger of `after` and `Last-Event-ID`. During human waiting, a 15-second ID-less heartbeat keeps reverse-proxy connections alive without advancing the replay cursor.
 
-The response also sets `X-Accel-Buffering: no` and no-cache, to prevent a generic Nginx proxy from buffering events without sending them. If this were not verified, the page might suddenly "light up an entire chain" only at final completion, appearing real-time while actually having missed the process.
+### Disabling reverse-proxy buffering
 
-## Replay was simpler than I first thought, and its boundaries are clearer
+Responses set `X-Accel-Buffering: no` and `Cache-Control: no-cache` so Nginx forwards SSE chunks immediately instead of buffering them until run completion and lighting up the whole graph at once.
 
-![Smart Cockpit paused at a tool result from the order expert: event cursor, input and output, and call path](/images/cockpit-agent-replay.png)
+## Prefix-based timeline replay on the frontend
 
-The frontend always keeps the complete received events. The real-time view uses all events, and the replay view uses an array prefix:
+![Smart Cockpit paused at an order specialist tool result showing cursor, I/O, and call path](/images/cockpit-agent-replay.png)
+
+The frontend stores the full `events` array and derives the replay view from an array prefix:
 
 ```ts
 const visibleEvents = computed(() =>
@@ -110,24 +125,24 @@ const visibleEvents = computed(() =>
 )
 ```
 
-Node colors, execution counts, traversed edges, tool rounds, and expert cards are all computed from `visibleEvents`. Under the same cursor, every place is looking at the same segment of the record, and there is no need to separately arrange animation timers.
+Node status, execution counts, traversed edges, tool rounds, and specialist cards are all computed from `visibleEvents`, avoiding separate animation timers.
 
-The cursor is an **array position**, not seq. A node leaves multiple events such as edge traversal, started, and completed; stepping forward looks for the position of the next `node.completed`, rather than simply adding one to the sequence number. Continuous playback currently advances one event every 600ms, a speed convenient for explanation, not a reproduction of the original execution duration.
+Two implementation details matter in practice:
+1. **The cursor is an array index, not `seq`**: a single node emits edge traversal, `node.started`, and `node.completed` events, so stepping forward jumps to the next `node.completed` index rather than incrementing `seq`. Continuous playback steps every 600ms for readability rather than reproducing wall-clock pauses.
+2. **Node completion differs from tool success**: when a downstream HTTP timeout is caught and returned as `toolOutcome.ok = false`, the node itself has fulfilled its job of recording a failed observation, emitting `node.completed` while marking the tool card as failed.
 
-During replay, SSE can still receive new events, but the cursor does not automatically move. Only clicking Live returns to the latest record. Therefore, pausing playback neither pauses the Graph nor causes subsequent events to be lost. Expert path filtering currently applies to the timeline and details, while the main graph is still aggregated by nodeId; I will make this distinction clear during demos.
+### Debugging a native thread limit failure
 
-There is another detail with tool timeouts: after being caught by business code, it returns `toolOutcome.ok=false`. At this point the node itself has completed its responsibility of "producing a failed observation," so the event is `node.completed`, while the tool card shows failure. Looking only at whether the node is green is not enough to determine whether the business action succeeded.
+During full online regression across all eight scenarios, one run completed timeout retry, order lookup, and the 599-yuan refund calculation, then failed at `review`. Instead of guessing whether the model or refund API had timed out again, checking the node trace pointed straight to `java.lang.OutOfMemoryError: unable to create new native thread`. WebFlux workers, SSE streams, HTTP clients, and the MCP subprocess together had reached the container's 90-thread limit. Raising the cockpit thread limit to 128—while keeping CPU and memory caps unchanged—resolved all eight online scenarios.
 
-The full online regression also exposed a failure that was easy to misread: the first three rounds had already handled the timeout retry, fetched the order, and produced the 599-yuan quote, but execution then ended at `review`. Following the record forward showed a native-thread creation failure, not another refund-tool timeout. Threads used by Graph, HTTP, SSE, and MCP together had reached the process limit. I raised only the cockpit's limit from 90 to 128, kept the CPU and memory limits, and reran all eight online scenarios. Business-loop budgets and runtime-resource budgets are different things; node records help avoid blaming every failure on the model.
+## Persistence boundaries and data masking
 
-## Persist only as far as the promise
+Run snapshots are written as JSON via temporary-file write plus atomic rename at root boundaries, completion, human recovery, and cancellation under `shared/workflow/runs`, surviving frontend or JAR deployments.
 
-Root node boundaries, run completion, human recovery, and cancellation save JSON, first writing a temporary file and then atomically replacing it. Production files are placed in `shared/workflow/runs` and are not cleaned up with releases, so history can still be read after upgrading the frontend or JAR.
+This storage is checkpoint-based rather than flushing every `emit` to disk; an abrupt process crash can lose events after the last checkpoint. Leftover `RUNNING` entries are marked `INTERRUPTED` on startup, while waiting runs resume via `HumanResumeGraph` from saved application state rather than arbitrary-node framework checkpoints. Up to 100 runs are kept on disk (40 returned via API), stripping internal control fields, raw image bytes, and `api-key` values; connecting real customer data later will still require dedicated field-level masking, access control, and retention policies.
 
-It is not a complete event database: each emit is not immediately written to disk, and on sudden exit, events after the last checkpoint may be missing. On startup, leftover RUNNING entries are marked as INTERRUPTED, and human waiting status is retained. Recovery uses the saved application state to enter `HumanResumeGraph`; it is not framework-native checkpoint support for resuming from an arbitrary position.
+---
 
-Currently at most 100 runs are retained, and the API shows the most recent 40. Records remove internal control fields, original images, and api-key, but this is not a general sensitive-information scanner. The customers, orders, and reports in the screenshots are samples; when connecting real business materials later, field-level masking, access permissions, and retention periods must still be designed separately.
+From writing `agentDemo` for an engineering talk to integrating the full workflow and replay workbench into the Smart Cockpit, one shift stood out clearly: **the engineering focus of AI agents is moving beyond prompt tuning alone toward stateful backend orchestration and frontend observability.**
 
-At first I only wanted to make the sharing more intuitive, but in the end I found this record equally useful for debugging: it can confirm whether model proposals and actual execution are consistent, whether retrieval retries changed the query, and whether failures went to the expected exit. A beautiful node graph can be done later; first record the execution facts and several IDs correctly, and replay will have a trustworthy foundation.
-
-The case entry point is on the [Smart Cockpit workflow page](/smartCockpit/workflow), and the code is in the `workflow` backend package and frontend module of the [enterprise-ai-cockpit repository](https://github.com/caibinice/enterprise-ai-cockpit). For the background of the workflow design, see [the previous note](/articles/agent-workflow-orchestration).
+You can try timeline replay directly on the [Smart Cockpit workflow page](/smartCockpit/workflow), and read about the state-graph design in the [previous article](/articles/agent-workflow-orchestration).

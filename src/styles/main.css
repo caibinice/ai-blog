@@ -362,6 +362,7 @@ img {
   font-size: clamp(3rem, min(5.3vw, 8.2vh), 5.2rem);
   letter-spacing: -0.05em;
   word-break: auto-phrase;
+  overflow-wrap: anywhere;
 }
 
 .hero-body {

@@ -1,34 +1,36 @@
 ---
-title: Business orchestration and data integrity for a 3D parking agent
-excerpt: A reproducible year of synthetic parking data, server-side roles, a maintainable POI graph and AG-UI turn an immersive scene into a practical recommendation, inspection and operations workspace.
+title: Business Ledger and Agent Interaction Design for 3D Smart Parking
+excerpt: Reusing the Enterprise AI Cockpit backend, a reproducible year of synthetic parking records, server-side role checks, a versioned POI road graph, and AG-UI events connect a fullscreen 3D campus to parking recommendations, work orders, analytics, and voice/vision controls.
 ---
 
-The parking scene already has a detailed campus, animated wheels and a fixed-distance chase camera. This iteration adds business workflows without shrinking the full-screen canvas. Chat and operations remain hideable overlays. The backend reuses the enterprise cockpit's Spring Boot process, MySQL, pgvector and knowledge retrieval; no extra agent service is deployed.
+In the [previous 3D rendering optimization note](/articles/3d-smart-parking-engineering), we reduced the campus model footprint and added patrolling vehicles, rotating wheels, and a fixed-distance chase camera across desktop and mobile browsers.
+
+With rendering settled, the next step was connecting concrete parking workflows—visitor bay recommendations, security alert checks and work orders, operator revenue and utilization reports, and natural-language camera/panel coordination—while keeping the 3D canvas fullscreen and reusing the existing Enterprise AI Cockpit backend (`Spring Boot + MySQL + pgvector`) without deploying a separate agent service.
 
 [Desktop scene](/smartParking/) · [Mobile landscape scene](/smartParking/mobile) · [Frontend source](https://github.com/caibinice/3dSmartParking) · [Backend source](https://github.com/caibinice/enterprise-ai-cockpit)
 
-![Parking recommendations inside the immersive scene](/images/parking-agent-recommendation.png)
+![Parking recommendations inside the fullscreen 3D scene](/images/parking-agent-recommendation.png)
 
-## A reproducible annual ledger
+## Generating a 365-day conservation-checked ledger from public data
 
-Real device data is not readily available, so the generator derives patterns from [UCI Parking Birmingham](https://archive.ics.uci.edu/dataset/482/parking%2Bbirmingham). The original daytime observations come from Birmingham City Council/NCP and were prepared by Daniel Stolfi. They are partial 2016 observations, not a complete all-day series. Attribution, the source hash and license notes are retained in the repository.
+If chat answers, dashboard charts, and 3D bay states disagree on basic numbers, users lose trust immediately. Because live campus gate and sensor logs were not available, we extracted daytime occupancy patterns from [UCI Parking Birmingham](https://archive.ics.uci.edu/dataset/482/parking%2Bbirmingham) (compiled by Birmingham City Council/NCP and Daniel Stolfi from partial 2016 daytime observations; source hash and license notes are kept in the repository).
 
-Invalid capacities and out-of-range occupancy are removed. Weekday/weekend patterns are grouped into fifteen-minute slots. Explicit synthetic night curves, seasonal effects, zone factors and a fixed random seed extend the pattern into **365 days, 2025-10-03 through 2026-10-02**.
+After removing invalid capacities and out-of-range counts, weekday and weekend curves were grouped into 15-minute slots and combined with explicit synthetic night curves, seasonal factors, zone weights, and a fixed random seed to produce **365 days from 2025-10-03 through 2026-10-02**:
 
-| Data | Rows | Purpose |
+| Dataset table | Rows | Purpose |
 |---|---:|---|
-| Zone occupancy snapshots | 105,120 | Availability and utilization |
-| Anonymous parking stays | 167,906 | Arrivals, departures and fee ledger |
-| Synthetic alerts | 365 | Inspection and work-order tests |
+| 15-minute zone occupancy snapshots | 105,120 | Live availability, utilization, and peak-hour trends |
+| Anonymous synthetic parking stays | 167,906 | Arrivals, departures, durations, and simulated fee settlement |
+| Synthetic operational alerts | 365 | Security inspection, fault localization, and work-order flows |
 
-Zone capacities are A120, B100 and C80. Consecutive samples obey occupancy conservation:
+Zone capacities are A=120, B=100, and C=80, obeying strict occupancy conservation across consecutive intervals:
 
 ```text
 current occupancy = previous occupancy + arrivals - departures
-0 <= occupancy <= capacity
+0 <= occupancy <= zone capacity
 ```
 
-Arrivals create anonymous stays; departures settle those stays. Fees use a separate synthetic policy, stored as integer cents. The public source has no fee ledger, and the generated charges are not a real hospital tariff. Revenue comes from settled `paid_cents`, never occupancy multiplied by an assumed ticket price.
+Arrivals open anonymous stays and departures settle them in integer cents (`paid_cents`) under a standalone simulated tariff (not a real hospital fee schedule). Revenue reports aggregate settled `paid_cents` directly in SQL rather than multiplying occupancy by an estimated ticket price:
 
 ```sql
 SELECT COUNT(*) AS settled_stays,
@@ -39,51 +41,49 @@ WHERE dataset_id = 'parking-year-v1'
   AND exited_at < :to_exclusive;
 ```
 
-Source SHA256, seed and range make regeneration deterministic. Import is preceded by a database backup, uses immutable dataset IDs and idempotent keys, and verifies row counts. Every business view labels its synthetic source and sampling time; historical values are not presented as live sensor readings.
+Fixed input hashes, seeds, and date ranges make generation deterministic; database imports back up beforehand, enforce idempotent keys, and verify row counts. Every UI panel labels the synthetic source and sampling timestamp rather than presenting historical values as live sensor feeds.
 
-## Roles enforced by the server
+## Enforcing role permissions on backend endpoints
 
-Every parking GET and write endpoint resolves a signed principal. Named users are rechecked against the database. Passwords use BCrypt hashes and sessions last thirty minutes.
+Access control cannot rely on system prompt instructions. Every parking GET and write endpoint verifies a server-signed session principal and rechecks named staff accounts against the database, using BCrypt password hashes and 30-minute sessions:
 
-| Role | Capabilities |
-|---|---|
-| Visitor | Availability, recommendations, POIs, routes and visitor tours |
-| Security | Alerts, recent events, work orders and confirmed scene-image queries |
-| Operator | Fee ledger, period reports, global audits, approval and closure |
-| Administrator | Accounts, knowledge initialization and graph configuration |
+| Role | Permitted scope | Model & security rules |
+|---|---|---|
+| Visitor | Availability, recommendations, POIs, routes, local parking guide | Uses local rules and knowledge without paid model calls |
+| Security | Alerts, entry/exit logs, work-order submission & verification, confirmed canvas vision queries | Restricted to safety/facility APIs; no fee-ledger access |
+| Operator | Fee ledger, day/week/month/year reports, audit logs, work-order approval & closure | Defaults to Flash (thinking enabled), with authenticated Pro option |
+| Administrator | Staff accounts, parking knowledge initialization, road graph maintenance | Full config access; disabling an account invalidates active tokens |
 
-Visitor free-form questions use local parking knowledge without paid model calls. Staff default to Flash with thinking max; Pro remains an authenticated option. Editing browser role metadata does not change server permissions, and disabling an account invalidates its signed role session.
+Modifying role metadata in the browser console does not elevate server permissions.
 
-## POIs and explainable recommendations
+## Routing and recommendations over a versioned POI road graph
 
-The model outputs stable POI IDs rather than arbitrary coordinates. The versioned graph stores node kinds, zones, model coordinates, facility capabilities and closure states. Saves validate unique IDs, finite coordinates, legal edge endpoints and optimistic versions.
+Language models do not output raw `(x, y, z)` coordinates, which easily drift inside buildings or cut through walls. Instead, a versioned **POI road graph** maps discrete semantic IDs (such as `outpatient` or `zone_c`) to validated scene coordinates:
 
-Dijkstra runs only over open nodes and edges. Distances are explicitly model estimates, not surveyed navigation. Closed or disconnected destinations return an error rather than a fabricated line. Recommendation first removes full, closed, inaccessible or preference-mismatched candidates, then scores walking distance, remaining spaces and a synthetic emergency reserve.
+1. **Semantic target selection**: the model selects stable POI IDs; graph saves check unique IDs, finite coordinates, valid edge endpoints, and optimistic versions.
+2. **Dijkstra pathfinding**: routes run only across open nodes and edges, labeling model-scale distance estimates and returning explicit errors when a path is closed or disconnected.
+3. **Multi-factor scoring**: full, closed, unreachable, or preference-mismatched zones are filtered out first, then scored by walking distance, open bays, charging support (Zone B), and a 10-bay emergency reserve in Zone C (zone-level demo capabilities rather than per-bay sensor feeds).
 
-Charging requires zone B capability; emergency preference selects C. Ordinary requests reserve ten spaces in C. Candidates display distance, free spaces, reserve and reasoning. These amenities are zone-level demonstration configuration, not individual bay sensors.
+## Human-confirmed work-order workflow
 
-## Confirmed work-order lifecycle
-
-The agent's `workorder.prepare` produces a draft only. A person checks the alert, writes a note and explicitly confirms submission before database mutation.
+`workorder.prepare` only creates a draft; staff review the alert, add notes, and explicitly confirm before writing to the database:
 
 ```text
-Pending review → Operator approval → Staff assignment
-→ Verified resolution → Operator closure
+Pending review → Operator approval → Security assignment
+  → On-site verification → Operator closure
 ```
 
-Request keys prevent duplicate creation; an alert with an open order reuses that order. Transactions lock records and check versions, rejecting stale updates. No model tool bypasses review or operates a gate. Audits distinguish model plans from browser effects; scene feedback is labelled `client-result`, not a device acknowledgement.
+Idempotency keys prevent duplicate creation, open orders on the same alert are reused, and state transitions check row locks and optimistic versions inside transactions. The model handles summarization and drafting, while operational decisions and physical gate controls remain strictly with staff.
 
-## Reports use actual synthetic fee records
+## Pre-aggregated reports and AG-UI event streaming
 
-The operations panel filters dates and zones, displays capacity-weighted daily utilization, settled stays and synthetic receipts, and exports every daily row to CSV. The eighteen-row table is only a preview.
+Operations views filter by date and zone, showing capacity-weighted utilization, settled stays, and simulated receipts, with full daily CSV export alongside an 18-row table preview.
 
-![Annual synthetic ledger analytics](/images/parking-agent-year-report.png)
+![Annual synthetic parking ledger analytics](/images/parking-agent-year-report.png)
 
-Daily, weekly, monthly and yearly periods are anchored to the dataset's latest date. Monthly means that data month through the latest day; yearly covers the full 365 days. The existing cockpit process generates all four report caches at **02:15 Asia/Shanghai**, using database aggregation only, with no model calls. Data range and generation time are preserved.
+Day, week, month, and year summaries are anchored to the dataset's latest date and pre-aggregated by the cockpit process at **02:15 Asia/Shanghai** via SQL without model calls.
 
-## AG-UI as the interaction boundary
-
-`/api/parking/ag-ui` emits standard run, text, tool-call and state-snapshot events. Named CUSTOM events carry reports, routes, drafts and references. The frontend validates every event with official `@ag-ui/core` schemas before applying the local tool whitelist.
+For chat-to-scene coordination, `/api/parking/ag-ui` streams standard SSE lifecycle, text, tool-call, and state events, carrying reports, routes, drafts, and citations in named `CUSTOM` events:
 
 ```json
 {
@@ -93,28 +93,22 @@ Daily, weekly, monthly and yearly periods are anchored to the dataset's latest d
 }
 ```
 
-The adapter implements the event set actually produced here; it does not invent unexecuted tool results. Nginx disables buffering and caching for SSE. Cancelling a request prevents later scene actions, and a response can retain multiple report cards.
+The frontend validates every event with `@ag-ui/core` schemas before running its local tool allowlist, disables Nginx SSE buffering, halts pending camera actions on cancellation, and preserves multiple report cards within a single reply.
 
-## Explicit voice and vision controls
+## Voice interruption and 3D canvas snapshot Q&A
 
-Single-shot, wake-word and continuous modes share the same role-bound tools. Continuous mode listens during processing; saying the assistant's wake phrase interrupts narration. Matching the current narration helps avoid echo-triggered commands. Microphone access is off by default and stops when the page goes into the background.
+1. **Voice wake word and interruption**: single-shot, wake-word, and continuous modes share the same role-bound tools via browser `SpeechRecognition` and `speechSynthesis`. Saying the wake phrase interrupts active narration, echo matching reduces self-triggering, and the microphone defaults to off and stops when backgrounded.
+2. **Canvas snapshot inspection**: capturing a visual query previews only the 3D WebGL canvas (excluding chat and account UI) for staff confirmation, validates JPEG format and size limits on the backend, and calls vision-enabled `deepseek-flash` to describe visible road and bay conditions without triggering scene mutations or storing images.
 
-SpeechRecognition and speechSynthesis are browser services. Actual recognition and latency depend on browser support, microphone conditions and network access. Event-level regression tests verify interruption and release logic, not human speech accuracy.
+## Closing reflections
 
-Vision first captures and previews the 3D canvas, excluding chat and account fields. A staff member confirms transmission. The backend validates JPEG format, byte and pixel limits, and rejects arbitrary external image URLs. The image-capable `deepseek-flash` endpoint runs with thinking max, describes visible evidence only, triggers no tools and stores no image in the database. Real integration returned descriptions of roads, buildings and parking areas with checkable inspection suggestions.
+From lightweight 3D rendering to integrating with the Enterprise AI Cockpit backend, one engineering thread runs through the project: **a 3D digital twin needs consistent, verifiable operational data beneath it, and an AI agent needs explicit topology constraints, server-side permission boundaries, and structured UI protocols to participate safely in real workflows.** Keeping conservation-checked data, role checks, road topology, and AG-UI events cleanly separated also makes it straightforward to swap in real IoT adapters, surveyed maps, and hospital tariffs later without rewriting the workflow layer.
 
-## Knowledge and regression coverage
-
-The isolated `smart-parking-agent-v2` knowledge domain updates the original five guides and adds eight covering data, roles, graph maintenance, recommendations, work orders, reports, voice/vision and evaluation. The old domain is retained. Search remains parking-scoped and inherits the cockpit's structured chunking and hybrid retrieval.
-
-All thirty-two local API/workflow cases passed, including two real Flash plans. In SSH-tunnel integration, their first AG-UI event took approximately 63 ms; total sample durations were about 3.1 and 21.2 seconds. These are observations, not latency guarantees. Vision was verified separately. Twenty-one frontend regressions also retain vehicle heading, wheel motion and fixed chase-camera behavior.
-
-The UI keeps the campus's blue-grey and teal palette, clear business verbs, visible keyboard focus and forty-pixel touch targets. Desktop and mobile retain detailed models and a full-screen canvas. Later device integration can replace the data adapter, surveyed graph and operational policy while preserving the protocol, permissions and regression suite.
+Explore the live desktop and mobile landscape scenes at [3D Smart Parking](/smartParking/).
 
 ## References
 
-- [UCI data and licensing](https://archive.ics.uci.edu/dataset/482/parking%2Bbirmingham)
+- [UCI Parking Birmingham dataset and license](https://archive.ics.uci.edu/dataset/482/parking%2Bbirmingham)
 - [Dataset DOI](https://doi.org/10.24432/C51K5Z)
 - [AG-UI event specification](https://github.com/ag-ui-protocol/ag-ui/blob/main/docs/spec/1.0/schema.mdx)
 - [DeepSeek vision documentation](https://api-docs.deepseek.com/guides/vision/)
-- [frontend-design skill](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md)

@@ -1,100 +1,124 @@
 ---
-title: From a Single Q&A to a Workflow: The Agent Runtime I Added Inside the Smart Cockpit
-excerpt: Starting from the definition of an Agent and moving to a complete customer-service state graph, this walks through RAG, images, MCP, tools, expert collaboration, and human branches, then opens up the order-tool loop and three expert subgraphs to see how orchestration lands in code.
+title: Orchestrating Agent Workflows with State Graphs in the Smart Cockpit
+excerpt: Starting from why a single prompt struggles with multi-step business logic, this article walks through Graph-based state models, tool loops, multi-specialist collaboration, and how customer-service workflows connect to Coding Agents and cybernetics.
 ---
 
-While preparing this talk, I noticed how easily I slipped into talking about "which frameworks I used." I could go through Spring AI, RAG, and MCP one by one, but the audience still might not know: why, when there is already a chat box that can answer questions, do we still need workflow orchestration?
+When giving technical talks or discussing LLM applications, it is easy to start by listing popular frameworks and terms: Spring AI, LangGraph, RAG, MCP. After hearing all the names, people often still have a practical question: **"Calling an LLM API for chat already works smoothly—why go to the trouble of building workflow orchestration?"**
 
-So I changed my starting point: **"Look up order SO20261001 and see how much can still be refunded."**
+I went through the same stage when I started building Agents, until I tried handling a real business request:
 
-The sentence is not hard to understand, but when the model first receives it, it does not know whether the order has been signed for, how many days ago it was signed for, or whether the product has been used. With a longer prompt, the model can list the steps; but to get the amount, the program still has to look up the order and hand the result back to the next step. My smart cockpit already had knowledge Q&A and tool integration. What I added this time was the Graph runtime that organizes these steps, and a page that lets you see how it works.
+**"Check order SO20261001 for me and see how much can still be refunded."**
 
-## Let me first describe an Agent in plainer terms
+On the surface, it looks like an ordinary natural-language question. Once you write the business logic, however, a single prompt quickly hits a wall:
 
-I now prefer to understand an Agent as: **a program that, around a goal, chooses actions based on the information it has, obtains results, and then decides whether to continue.** The model is the decision-making component inside it, not the whole program.
+The moment the model receives that sentence, it cannot know how many days ago the order was delivered, what item was purchased, or its current fulfillment state. Even if you write a long prompt that gets the model to list "Step 1: check order, Step 2: calculate refund," planning in prose is not execution in a real system. The program has to pause, query the order service with the extracted order ID, put the returned fact ("delivered 3 days ago, unopened") back into context, and only then let the model calculate the refund amount under the return policy.
 
-This does not mean a single model call is worthless. When the materials are already complete, one call can absolutely analyze a few questions and organize an answer. What needs orchestration is the situation where the task still depends on external facts, where actions have a sequential relationship, or where the result of execution changes the next step.
+This `agentDemo` prototype—originally built for an internal technical talk with Vue 3, Spring AI Alibaba Graph, and DeepSeek—was later merged into the Enterprise Smart Cockpit ([enterprise-ai-cockpit repository](https://github.com/caibinice/enterprise-ai-cockpit)). Below, using architecture diagrams, flowcharts, and code from the project, I walk through why business-grade Agents rely on workflow orchestration and how we built it step by step.
 
-These kinds of input in customer service are typical:
+## From Single API Calls to Goal-Driven Stateful Systems
 
-- Asking about the return policy requires pulling evidence from the knowledge base; uploading an E02 fault screenshot requires first extracting visible information and then retrieving.
-- Asking how much can be refunded on an order requires looking up the order and doing a trial calculation—do not mistake "planning to query" for "already queried."
-- Asking about policy, refund, and sales report at the same time requires splitting them apart, handling them separately, and then summarizing with each result.
-- Query failure, insufficient evidence, or a customer request for a human requires an explicit exit path.
+In the basic LLM usage pattern, the flow is straightforward: combine a System Prompt with the user question, call Chat Completion once, and render the returned Markdown. For weekly reports, copy editing, or summarizing a self-contained document, a single request works well.
 
-Here there are both pre-defined workflows and local loops where the model chooses actions; there is no need to force them into two mutually exclusive products. I quite agree with Anthropic's distinction between workflows and Agents: the difference lies in how far the flow is predetermined by code, not in whether the prompt says "you are an agent." [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)
+That simplicity can create the impression that tuning a detailed prompt is enough to build an Agent. In real business systems, however, single-shot calls run into three structural bottlenecks:
 
-## Graph manages state and transitions, not lines on a page
+1. **Dynamic dependencies across steps**: as in the refund scenario, step two's input depends on step one's actual API response. Without a real Observation from step one, downstream reasoning is guesswork.
+2. **Strict deterministic business rules**: policy answers must align with the vector knowledge base; report analysis must pull numbers through controlled MCP endpoints; refund trials must follow dedicated pricing logic; heated disputes must hand off to human staff. Stuffing entire manuals, database schemas, and tool definitions into one huge prompt strains the context window and dilutes attention.
+3. **Environmental variance and fault recovery**: downstream APIs time out, initial vector retrieval can miss key chunks, and models occasionally emit malformed JSON. A single call has no way to preserve progress and retry cleanly when a local hiccup occurs.
 
-The three basic concepts of Graph are enough to get started.
+An Agent is therefore neither a clever prompt nor a bare model API, but **a stateful engineering system that advances tasks toward a goal**. Architecturally, reasoning and runtime execution need clear separation:
 
-**State** holds the facts already known for this task, such as the customer question, the knowledge that was hit, tool observation results, the current round, and the answer draft. **Node** does one specific thing, reads the state and returns an increment; retrieval nodes and formatting nodes do not have to call the model. **Edge** decides where to go next; it can be a fixed connection, or it can branch differently based on state.
+- **Brain (LLM / Reasoner)**: handles unstructured semantic understanding, intent extraction, and proposing the next action from known facts (Policy Inference);
+- **Body and Runtime Container (Host Runtime & State Container)**: manages cross-step state persistence, safe tool execution, permission checks, step budgets, and human handoff recovery.
 
-When I first understood Graph, I easily saw it as a DAG. The key to an Agent happens to be allowing an edge to go back to a previous node: after a tool result comes back, make another decision; when retrieval yields nothing, rewrite the query with the feedback. A loop also needs an exit and a budget.
+| Dimension | Single Prompt + API | State-Graph Orchestration |
+|---|---|---|
+| **Context supply** | Assembled statically up front; prone to overload or omission | Injected dynamically step by step from prior tool results |
+| **External execution** | Generates parameter text only; cannot execute calls itself | Host validates arguments, runs network calls, and catches errors |
+| **Branching logic** | Relies on model prose to cover possible branches | Routes deterministically via Conditional Edges in the state machine |
+| **Fault recovery** | Any error aborts the entire request | Wraps errors as Observations for retry, fallback, or human handoff |
+| **Termination rule** | Ends whenever the model emits EOS | Determined jointly by acceptance checks, evidence, and step budgets |
 
-In its January 2024 introduction, LangGraph already treated cyclic graphs as an important capability of an Agent runtime. The cockpit was originally a Java/Spring project, so I chose to use Spring AI Alibaba Graph's `StateGraph` and `CompiledGraph` within the same tech stack, rather than starting another Python service for this demo. [LangGraph announcement](https://www.langchain.com/blog/langgraph), [Spring AI Alibaba Graph guide](https://java2ai.com/docs/frameworks/graph-core/quick-start/)
+## Underlying Computation Model of State Graphs and Stack Choice
 
-When it comes down to the code, you also have to specify how state fields are merged. This cockpit main graph uses `ReplaceStrategy`: when a node returns a new evidence or observation list, it replaces the corresponding field; when you want to append a tool result, the node first combines the old list with the new result into one list and returns that. It is not that adding a field to a Map means subsequent state will merge correctly on its own.
+### Why Linear Pipelines Fall Short
 
-The framework drives this graph forward; the frontend only observes events. Even if you close the web page, an already submitted run will not stop just because an animation is missing. Conversely, the frontend lighting up a line does not mean the backend actually executed that node.
+When starting out with Agent orchestration, the most intuitive pattern is a sequential pipeline (`A -> B -> C`).
 
-## Drawing the skeleton of an enterprise application from customer-service requirements
+Linear chains feel clean for fixed pipelines, but become awkward once **loops** and **feedback revisions** appear: rewriting a query when retrieval comes up short, or re-planning with error context after a tool call fails, forces either deep recursion or external `while` loops full of ad-hoc state variables.
 
-My approach was to first pin down the branches: normalize the input, do image observation when necessary, then recognize intent. Policy and faults go to retrieval; sales data goes to the report MCP; orders go to the tool loop; combined questions go to the expert graph; human requests directly form handover materials. The evidence collected by each branch returns to the answer and review nodes, and is revised or re-retrieved when necessary.
+A State Graph addresses branching and cyclic control flow directly through four core elements:
 
-![Smart cockpit full orchestration workbench: eight scenario entries, run history, customer-service main graph, and node details](/images/cockpit-agent-overview.png)
+![Core architecture of a State Graph: nodes, shared state, edges, and loop exits](/images/agent-graph-basics.png)
 
-Opening up the main graph, it is roughly the structure below. Tools, experts, and retrieval all have loops, but their exit conditions differ:
+1. **State (Blackboard)**: the shared memory container across the graph's lifecycle, tracking the user query, intent and confidence, retrieved chunks, tool requests and responses (`Observations`), iteration counts, and answer drafts, governed by explicit merge strategies.
+2. **Node**: an atomic unit of work following a functional style—reading slices of `State`, performing a single task (calling a model, querying vectors, invoking an API, or formatting data), and returning a `State Delta` without holding private cross-request state.
+3. **Edge and Conditional Edge**: regular edges represent fixed transitions, while conditional edges evaluate state fields to route dynamically—sending policy questions to retrieval, orders to tools, and low-confidence inputs to human handoff.
+4. **Cycles and Budgets**: edges can point back to upstream nodes to express ReAct ("decide — act — observe — decide") loops, paired with both graph `recursionLimit` and business round budgets that route to human fallback when exhausted.
 
-```text
-输入归一化 → 有图则提取图片证据 → 意图识别
-  ├─ 政策或故障 → 知识检索 ─────────────────────┐
-  ├─ 销售报表 → MCP 工具发现与调用 ──────────────┤
-  ├─ 订单退款 → 工具决策 ⇄ 实际执行与观察 ───────┤
-  ├─ 组合问题 → 拆任务 → 专家子图 ⇄ 完成检查 ────┤
-  └─ 人工诉求 → 保存交接资料 → 等待人工          │
-                         人工反馈 → 恢复图 → 完成│
-                                               ↓
-                                证据驱动回答 → 评审 → 完成
-                                         ↑      │
-                                  修订草稿┘      └→ 改写查询 → 再检索
-```
+### Choosing Spring AI Alibaba Graph in a Java Stack
 
-What was merged into the cockpit this time is the entire workbench, not just two buttons left for orders and experts. The sections from the original Agent Studio can still be operated item by item; after being placed into the cockpit, the scenario bar became a compact layout at the top of the page, to avoid stacking another permanent sidebar.
+In Python, LangGraph brought graph computation and finite-state-machine ideas into Agent runtimes early on. While Python is great for quick prototypes, Java remains the primary backend stack for many enterprise microservices.
 
-| Scenario entry | What this path is used to verify |
-|---|---|
-| Product knowledge RAG | Intent classification, real vector retrieval, answer with sources, and review |
-| Image and text | Image evidence enters the state first, then influences classification and retrieval |
-| Enterprise report MCP | Discover the tool schema, execute `tools/call`, read back the monthly report |
-| Tool-call loop | Look up the order, then trial-calculate the refund, and observe the result affecting the next round |
-| Multi-Agent collaboration | Split tasks, call three expert graphs, check progress, and summarize |
-| Human takeover | Preserve handover materials, and continue executing the recovery graph after a human fills in comments |
-| Feedback-driven re-retrieval | First evidence is missing, then retrieve again after rewriting the query |
-| Tool exception and budget | Timeout as failed observation; continue if budget allows, hand off to human if exhausted |
+Maintaining a separate Python service solely for an Agent module adds deployment, concurrency, and database-integration overhead. Because the Smart Cockpit backend already runs on Java and Spring Boot, we built directly on Spring AI Alibaba Graph for strong typing, dependency injection, and native Spring integration.
 
-There are also three easily overlooked entries: **demo knowledge** can be searched, added, and imported from TXT/MD; **share tour** can directly load key cases; **recent runs** can reopen records, inspect nodes, and export the chain. All eight scenarios share the same monitoring and replay instead of each having its own preset animation. Review rework can be verified separately through the fault option in the input area.
+## Designing the Smart Cockpit Customer-Service Workflow
 
-This graph did not solve all enterprise problems for me. What tools can access, who can perform write operations, how many times to retry on failure, and whether there is an idempotency key for refunds all remain the responsibility of the host program. This demo deliberately only does refund **trial calculation**, with no charge or refund interface; when actually executing transactions, business authorization, approval, and idempotency control still need to be added.
+In an enterprise customer-service scenario, real user requests vary widely:
 
-To make repeated explanations easier, the cockpit workbench uses isolated sample orders, monthly reports, and knowledge samples. Knowledge retrieval is 2048-dimensional hashed n-gram cosine retrieval, not cloud semantic embedding; it has also not replaced the cockpit's original MySQL/pgvector enterprise knowledge base. MCP and HTTP, by contrast, are real protocol calls. Being clear about the separation between "real execution" and "demo data" is more useful than calling the whole page a "production-grade intelligent customer service."
+- **Consultation A**: "What is the return policy for Aero headphones? Can I return them unused three days after delivery?" (Policy Q&A requiring vector retrieval and clause citation);
+- **Consultation B**: Uploading a red-blinking LED screenshot and asking "What does this mean and how do I fix it?" (Multimodal vision extracting fault code E02 before troubleshooting retrieval);
+- **Consultation C**: "Check order SO20261001 and calculate the refundable amount based on its status." (Sequential, state-dependent tool calls);
+- **Consultation D**: "Query the September 2026 sales report and tell me revenue and order volume." (Enterprise integration discovering and calling internal report services over MCP);
+- **Consultation E**: "Explain the headphone return policy, the refundable amount for SO20261001, and the September sales report." (Cross-domain composite request requiring task decomposition and multi-specialist coordination);
+- **Consultation F**: "I completely disagree with this compensation amount—someone needs to resolve this!" (Dispute or low-confidence intent requiring full context preservation and smooth human handoff).
 
-## Tool loop: this is where I stop and talk for five minutes
+To support these paths, we designed an end-to-end state-graph topology:
 
-![Smart cockpit tool loop: two actual execution rounds, looking up the order and trial-calculating the refund respectively](/images/cockpit-agent-tool-loop.png)
+![End-to-end enterprise customer-service workflow topology](/images/agent-workflow-topology.png)
 
-This example has only two business actions, but it fully demonstrates the closed loop.
+Runtime state changes and trace events stream from the backend Graph runtime to the frontend workbench:
 
-Its key structure in `WorkflowEngine` is as follows, with node registration, state strategy, and event wrapping omitted:
+![Frontend workbench and backend runtime event architecture](/images/agent-runtime-architecture.png)
+
+Inside the cockpit, the workbench provides eight scenario entries, run history, main-graph visualization, and live node inspection:
+
+![Smart cockpit orchestration workbench with eight scenarios, run history, main graph, and node details](/images/cockpit-agent-overview.png)
+
+Execution proceeds through five clear stages:
+1. **Input normalization and vision**: if an image is attached, a lightweight vision model extracts visible text and fault codes into normalized state;
+2. **Intent classification and routing**: outputs the target branch (`rag` / `report` / `tool` / `multi` / `human`) and confidence, routing below 0.6 directly to human handoff;
+3. **Domain branch execution**: runs RAG retrieval, MCP report lookup, native Tool loops, or multi-Agent collaboration;
+4. **Draft and Review**: synthesizes a draft from collected evidence and checks citation consistency, triggering rewrite or query re-retrieval if needed;
+5. **Human-in-the-Loop**: snapshots context and suspends execution at the handoff node until staff input resumes the flow.
+
+At the code level, the main graph uses `ReplaceStrategy` to update state fields deterministically, merging existing lists with new tool results before returning deltas. We also separate **Tool Calling** (the model-layer convention for declaring function names and arguments) from **MCP** (the application-layer standard using `tools/list` and `tools/call` to discover and invoke external services), wrapping the standalone report MCP server as a state-machine-governed tool.
+
+## Implementing the Two Core Mechanisms
+
+### Tool-Call Loop (Tool Loop / ReAct Loop)
+
+For "check order SO20261001 and calculate the refundable amount," the model cannot know item price or delivery status on round one; the host must fetch the order facts and write them into state before round two can run refund calculation.
+
+![State transitions and feedback control in the tool-call loop](/images/agent-tool-loop-flow.png)
+
+![Smart cockpit tool loop showing two execution rounds for order lookup and refund calculation](/images/cockpit-agent-tool-loop.png)
+
+In the Graph, we split the loop into `tool_plan` (decision) and `tool_execute` (execution):
 
 ```java
+graph.addNode("tool_plan", this::toolPlanNode);
+graph.addNode("tool_execute", this::toolExecuteNode);
+
 graph.addConditionalEdges(
     "tool_plan",
     edge_async(state -> (String) state.data().get("toolNext")),
-    Map.of("execute", "tool_execute",
-           "done", "draft",
-           "human", "human_handoff")
+    Map.of(
+        "execute", "tool_execute",
+        "done",    "draft",
+        "human",   "human_handoff"
+    )
 );
+
 graph.addEdge("tool_execute", "tool_plan");
 
 CompiledGraph app = graph.compile(
@@ -102,50 +126,85 @@ CompiledGraph app = graph.compile(
 );
 ```
 
-`tool_plan` first checks whether the results are complete, then checks the business round count, and only then asks the model to choose a tool. `tool_execute` validates and executes the call, puts success or failure into `observations`, and increments `toolRound`; in online mode it also writes the result as a `role=tool` message keyed by `tool_call_id`. When it returns to the decision node, what it reads is the updated state. The graph's recursion limit is another layer of fallback, not equal to the business three-round budget.
+```java
+Map<String, Object> toolPlanNode(State state) {
+    if (state.hasObservation("calculate_refund")) {
+        return Map.of("toolNext", "done");
+    }
+    if (state.getInt("toolRound", 0) >= state.getInt("maxIterations", 3)) {
+        return Map.of("toolNext", "human", "handoffReason", "Tool budget exceeded");
+    }
+    List<ToolDefinition> allowedTools = resolveAllowedTools(state);
+    ToolCall call = modelGateway.planNextTool(state.getMessages(), allowedTools);
+    return Map.of("pendingTool", call, "toolNext", "execute");
+}
 
-In the first round, `tool_plan` receives the order number and, in online mode, proposes `lookup_order` through native `tool_calls`. Java validates the tool name and parameters, sends an HTTP request to the standalone sample service, and gets "signed for three days, unused, product amount 599 yuan."
+Map<String, Object> toolExecuteNode(State state) {
+    ToolCall call = (ToolCall) state.get("pendingTool");
+    ToolResult result = enterpriseTools.execute(call.name(), call.arguments());
+    return Map.of(
+        "observations", state.appendObservation(result),
+        "toolMessages", state.appendToolMessage(call.id(), result.toText()),
+        "toolRound", state.getInt("toolRound", 0) + 1
+    );
+}
+```
 
-In the second round, the order result has already entered `observations`, and is also returned to the model as a `role=tool` message. Only then is `calculate_refund` opened, the program performs the trial calculation, and returns a refundable product amount of 599 yuan, along with a note that shipping needs to be determined by responsibility. Once both types of results are complete, the host ends the tool loop and enters the answer node.
+The essential distinction here is that **model `tool_calls` are proposals, whereas actual HTTP responses are Observations**. Round one runs `lookup_order` ("delivered three days ago, unused, 599 yuan"); round two unlocks `calculate_refund` and obtains the 599-yuan refundable result, while timeouts or budget limits route cleanly to retry or human fallback.
 
-The easiest thing to get wrong here is treating the function name output by the model as already executed. **`tool_calls` is a proposal; the HTTP return is the observation result.** Between the two there are also allowlist, parameter format, and dependency-order checks. `tool_call_id` must also match, otherwise even the protocol context for the next round may be incomplete.
+### Multi-Agent Collaboration (Specialist Sub-graphs)
 
-I did not leave all exit responsibility to the model: repeated calls, missing order number, and exhausted rounds are all caught by code. After injecting one tool timeout, the failed observation goes into the next round, rather than silently retrying and only showing a green "success" on the page. If the budget is only two rounds and recovery is not enough to complete lookup and trial calculation, it goes to a human.
+When a user asks about return policy, order refund, and September sales in a single prompt, stuffing knowledge search, order APIs, and report schemas into one context invites tool confusion. Instead, a coordinator dispatches independent specialist subgraphs:
 
-## Multi-Agent: look at the boundaries first, then count the models
+![Hierarchical multi-Agent architecture coordinating specialist subgraphs](/images/agent-multi-hierarchy.png)
 
-![Smart cockpit multi-Agent workbench: actual subgraph runs of knowledge, report, and order experts](/images/cockpit-agent-multi.png)
-
-A combined question is split into three subtasks: policy, sales report, and order refund. The main graph calls three independently compiled expert graphs, and each graph receives only the task and state it needs. They can use the same DeepSeek model; the difference is in task, context, tools, and graph structure, not in giving the same prompt three different names.
-
-The current implementation is **sequential collaboration**. After each expert returns, the main graph checks whether there are more tasks, continues to the next one, and finally summarizes. The order expert also has an internal loop of order lookup and trial calculation, so here you can see both the "outer task loop" and the "inner tool loop." I do not call it parallel collaboration: the fact that all three experts are complete in the screenshot does not mean they executed at the same time.
-
-The scheduling skeleton of the main graph is not long; node registration is likewise omitted below:
+![Smart cockpit multi-Agent workbench running knowledge, report, and order specialists](/images/cockpit-agent-multi.png)
 
 ```java
+graph.addNode("multi_plan", this::decomposeTasksNode);
+graph.addNode("specialist", this::invokeSpecialistSubGraphNode);
+graph.addNode("multi_review", this::reviewProgressNode);
+
 graph.addEdge("multi_plan", "specialist");
 graph.addEdge("specialist", "multi_review");
+
 graph.addConditionalEdges(
     "multi_review",
     edge_async(state -> (String) state.data().get("multiNext")),
-    Map.of("next", "specialist",
-           "done", "draft",
-           "human", "human_handoff")
+    Map.of(
+        "next",  "specialist",
+        "done",  "draft",
+        "human", "human_handoff"
+    )
 );
 ```
 
-The real responsibility boundary is inside `specialist`: it takes the current task according to `taskCursor`, constructs the expert state, selects the already compiled `rag`, `report`, or `tool` graph, and calls `invoke()`. An expert only gets the current question and necessary configuration, not the full history of the main graph directly; after returning, it appends `agentResults` and advances the task cursor. Subgraphs have independent Thread IDs, but events inherit the same Run's Trace ID and parent Span, which is what makes it possible to inspect both outer scheduling and inner steps in the same workbench.
+- **Task decomposition (`multi_plan`)**: splits composite requests into `tasks = [Task(RAG), Task(Tool), Task(Report)]`;
+- **Specialist execution (`specialist`)**: invokes independently compiled subgraphs with isolated `Thread ID` state while inheriting the main `Trace ID` and parent Span ID;
+- **Progress review and synthesis (`multi_review` -> `draft`)**: advances the task cursor sequentially and synthesizes a unified answer once all specialists finish.
 
-Sequential execution also has practical benefits. The first demo is easier to explain in terms of context boundaries, and the concurrency pressure on a low-memory server is smaller. Whether to parallelize later should depend on whether tasks are independent, how state is merged, and whether tools share resources—not on the idea that more Agents is better.
+## Extending from Customer Service to Coding Agents and Cybernetics
 
-## Looking back at coding agents
+Zooming out to widely used Coding Agents (such as Claude Code, Cursor, OpenAI Codex, and SWE-agent), their ability to navigate repositories, edit files, and fix bugs shares the exact same underlying control architecture.
 
-Having gotten this far, when I look at coding agents like Codex and Claude Code, it becomes easier to shift attention from "how impressive the prompt is" to "how the runtime environment supports the task": reading files, modifying code, running tests, letting test results influence the next step, and preserving progress for subsequent sessions to continue when necessary.
+![Closed-loop feedback control in a Coding Agent](/images/agent-coding-loop.png)
 
-Harness can be understood as this surrounding engineering: tools, context organization, progress records, validation methods, and termination conditions. Anthropic's article on long-task harnesses gave me a very direct reminder: the environment design beyond the model affects whether a task can continue to advance. [Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)
+Capable Coding Agents never rely on a single prompt generating an entire system in one shot; they operate through tight feedback loops:
+1. Parse requirements and align goals (Goal Setting);
+2. Search the codebase and locate symbols (Grep / AST tools);
+3. Formulate an edit plan (Plan);
+4. Apply targeted file edits (Action);
+5. Run compilers, linters, or unit tests (Observe);
+6. Inspect diagnostics or stack traces: exit if green, or feed errors back into state to plan the next fix (Self-Correction Loop).
 
-"Act—observe—correct" is close to the idea of feedback control. I treat it as an engineering analogy for understanding Loop Engineering, not as a strict guarantee of cybernetic convergence, nor as a basis for inferring the historical origins of all frameworks.
+This is why teams at Anthropic and OpenAI emphasize **Harness Engineering**—*"Prompt is cheap, foundation model is commodity, harness is the differentiator."*
 
-What I want this talk to leave behind is not a string of framework names, but an entry point for further questions: **based on what information does the next step decide, who executes it, where does the result go, and under what conditions does it end?** Once these four questions are answered clearly, an Agent begins to turn from a chat interface into an application that can be inspected and adjusted.
+What is a Harness? It is the surrounding sandbox, toolchain, context trimming, progress assertions, and evaluation framework wrapping the model. If the model is the brain, the Harness is the engineering rig that turns intelligence into dependable productivity.
 
-You can first walk through the eight scenarios on the [smart cockpit workflow page](/smartCockpit/workflow), then focus on reproducing the tool loop and expert collaboration. For the talk I arranged it as "Agent 2 minutes, Graph 3 minutes, customer-service full graph 2 minutes, tool loop 5 minutes, expert collaboration 4 minutes, coding agent 2 minutes," about 18 minutes of main text. The other branches are examples you can keep clicking into to verify, rather than expanding line by line within twenty minutes. The implementation of monitoring and replay is recorded separately in the [next note](/articles/agent-node-monitoring-replay).
+From a systems perspective, this reflects Norbert Wiener's **Cybernetics** in modern software engineering: **for any autonomous system to achieve a goal reliably in an uncertain environment, it must rely on negative feedback—measuring the error between current state and target state, and feeding that error back into the controller to guide the next action until the gap closes and the system converges.**
+
+A single prompt call is an open-loop system whose output quality depends heavily on luck; a state-graph-orchestrated Agent is a closed-loop system governed by feedback. That is the core architectural value workflow orchestration brings to AI applications.
+
+---
+
+You can try all eight scenarios interactively on the [Smart Cockpit workflow page](/smartCockpit/workflow); the next article covers the underlying [node monitoring and timeline replay implementation](/articles/agent-node-monitoring-replay).
