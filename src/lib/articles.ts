@@ -29,6 +29,7 @@ export const articleMeta: ArticleMeta[] = [
   { slug: 'parking-agent-operations', date: '2026-10-04', tags: ['AI Agent', 'AG-UI', 'Data Engineering', '3D', 'RAG'], projectPath: '/smartParking/' },
   { slug: 'agent-workflow-orchestration', date: '2026-10-06', tags: ['AI Agent', 'Graph', 'Spring AI Alibaba', 'Tool Calling'], projectPath: '/smartCockpit/workflow' },
   { slug: 'agent-node-monitoring-replay', date: '2026-10-15', tags: ['AI Agent', 'Observability', 'SSE', 'Replay'], projectPath: '/smartCockpit/workflow' },
+  { slug: 'electronics-factory-asrs-logistics-architecture', date: '2026-11-24', tags: ['Architecture', 'WMS', 'WES', 'Automation', 'Hardware'] },
 ]
 
 const modules = import.meta.glob('../content/**/*.md', {

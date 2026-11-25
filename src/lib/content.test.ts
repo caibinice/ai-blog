@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { articleMeta, articlePageCount, getArticle, listArticlePage, listArticles } from './articles'
 import { copy, localizedPath, type Locale } from './i18n'
+import { projects } from './projects'
+
+const protectedAssetModules = import.meta.glob('../../protected-media/images/**/*', {
+  query: '?url',
+  import: 'default',
+})
+const previewAssetModules = import.meta.glob('../../public/images-preview/**/*', {
+  query: '?url',
+  import: 'default',
+})
+const publicImageModules = import.meta.glob('../../public/images/**/*', {
+  query: '?url',
+  import: 'default',
+})
 
 describe('localized static content', () => {
   const locales: Locale[] = ['zh', 'en', 'ja']
@@ -13,19 +27,46 @@ describe('localized static content', () => {
   })
 
   it.each(locales)('builds deterministic static article pages in %s', (locale) => {
-    expect(articlePageCount()).toBe(2)
+    expect(articlePageCount()).toBe(3)
     expect(listArticlePage(locale, 1)).toHaveLength(6)
-    expect(listArticlePage(locale, 1)[0].slug).toBe('agent-node-monitoring-replay')
-    expect(listArticlePage(locale, 2).map(({ slug }) => slug)).toEqual(['multi-branch-feature-migration', 'enterprise-ai-cockpit', 'llm-sentiment-walk-forward', 'cross-border-trends', 'trust-the-backtest', 'ai-quant-system'])
+    expect(listArticlePage(locale, 1)[0].slug).toBe('electronics-factory-asrs-logistics-architecture')
+    expect(listArticlePage(locale, 2).map(({ slug }) => slug)).toEqual([
+      'enterprise-rag-knowledge-engineering',
+      'multi-branch-feature-migration',
+      'enterprise-ai-cockpit',
+      'llm-sentiment-walk-forward',
+      'cross-border-trends',
+      'trust-the-backtest',
+    ])
+    expect(listArticlePage(locale, 3).map(({ slug }) => slug)).toEqual(['ai-quant-system'])
   })
 
   it('keeps the requested writing dates and cockpit case links', () => {
     expect(getArticle('zh', 'agent-workflow-orchestration')?.date).toBe('2026-10-06')
     expect(getArticle('zh', 'agent-node-monitoring-replay')?.date).toBe('2026-10-15')
+    expect(getArticle('zh', 'electronics-factory-asrs-logistics-architecture')?.date).toBe('2026-11-24')
     for (const locale of locales) {
       for (const slug of ['agent-workflow-orchestration', 'agent-node-monitoring-replay']) {
         expect(getArticle(locale, slug)?.body).toContain('/smartCockpit/workflow')
         expect(getArticle(locale, slug)?.body).toContain('/images/cockpit-agent-')
+      }
+    }
+  })
+
+  it('keeps the electronics factory AS/RS article sanitized and well-formed across locales', () => {
+    const forbidden = [
+      '星宇', '常州', '赛意', 'Infor', 'Oracle', '雨阳', '海康', 'Hikvision', '东杰', 'Dongjie',
+      'xy_wms', 'WMWHSE', 'C_WES_TASK', 'C_MES_KX', 'C_PLC_ADDRESS', 'SP_BATCH_MOVE_FAST',
+      '172.16.', '车灯', '电子二厂', '电子二工厂',
+    ]
+    for (const locale of locales) {
+      const article = getArticle(locale, 'electronics-factory-asrs-logistics-architecture')!
+      expect(article.title).not.toMatch(/[:：]/)
+      expect(article.body).toContain('/images/asrs-cross-floor-physical-relay.png')
+      expect(article.body).toContain('https://zhuanlan.zhihu.com/p/16348697196')
+      for (const term of forbidden) {
+        expect(article.body.toLowerCase()).not.toContain(term.toLowerCase())
+        expect(article.title.toLowerCase()).not.toContain(term.toLowerCase())
       }
     }
   })
@@ -50,6 +91,55 @@ describe('localized static content', () => {
         expect(monitoring).toContain(term)
       }
     }
+  })
+
+  it('keeps article titles, markdown fences, math formatting, and diagrams clean across locales', () => {
+    for (const locale of locales) {
+      for (const article of listArticles(locale)) {
+        expect(article.title, `${locale}/${article.slug} title contains colon`).not.toMatch(/[:：]/)
+        expect(article.body, `${locale}/${article.slug} still has raw math block`).not.toMatch(/```\s*math/i)
+        expect(article.body, `${locale}/${article.slug} still has raw LaTeX backtick`).not.toContain('$`')
+        expect(article.body, `${locale}/${article.slug} still has raw $T$ or $t$`).not.toMatch(/\$(?:T|T\+1|t|available_at)\$/)
+        const fenceCount = article.body.split('\n').filter((line) => line.trim().startsWith('```')).length
+        expect(fenceCount % 2, `${locale}/${article.slug} has unbalanced code fences`).toBe(0)
+        const images = [...article.body.matchAll(/!\[[^\]]*\]\((\/images\/[^)\s]+)\)/g)]
+        expect(images.length, `${locale}/${article.slug} needs at least 2 diagrams`).toBeGreaterThanOrEqual(2)
+      }
+    }
+  })
+
+  it('protects all article diagrams with blurred previews and keeps full assets out of public/images', () => {
+    const projectPublicImages = new Set(projects.map((p) => p.image.replace(/^\/images\//, '')))
+    const protectedSet = new Set(
+      Object.keys(protectedAssetModules).map((p) => p.replace('../../protected-media/images/', '')),
+    )
+    const previewSet = new Set(
+      Object.keys(previewAssetModules).map((p) => p.replace('../../public/images-preview/', '')),
+    )
+    const publicSet = new Set(
+      Object.keys(publicImageModules).map((p) => p.replace('../../public/images/', '')),
+    )
+
+    const referencedImages = new Set<string>()
+    for (const locale of locales) {
+      for (const article of listArticles(locale)) {
+        for (const match of article.body.matchAll(/!\[[^\]]*\]\((\/images\/[^)\s]+)\)/g)) {
+          referencedImages.add(match[1].replace(/^\/images\//, ''))
+        }
+      }
+    }
+    expect(referencedImages.size).toBeGreaterThanOrEqual(46)
+
+    for (const rel of referencedImages) {
+      expect(protectedSet.has(rel), `Missing protected image: ${rel}`).toBe(true)
+      const previewRel = rel.replace(/\.[^.\/]+$/, '.jpg')
+      expect(previewSet.has(previewRel), `Missing blurred preview: ${previewRel}`).toBe(true)
+      if (!projectPublicImages.has(rel)) {
+        expect(publicSet.has(rel), `Raw HD asset leaked in public/images: ${rel}`).toBe(false)
+      }
+    }
+
+    expect(publicSet).toEqual(projectPublicImages)
   })
 
   it('builds shareable locale paths', () => {

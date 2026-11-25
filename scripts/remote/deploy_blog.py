@@ -32,6 +32,14 @@ def main() -> None:
                     source,
                     arcname=(Path("dist") / source.relative_to(BLOG_ROOT / "dist")).as_posix(),
                 )
+        protected_dir = BLOG_ROOT / "protected-media"
+        if protected_dir.exists():
+            for source in sorted(protected_dir.rglob("*")):
+                if source.is_file():
+                    bundle.add(
+                        source,
+                        arcname=(Path("protected-media") / source.relative_to(protected_dir)).as_posix(),
+                    )
 
     remote = RemoteClient()
     remote_archive = f"/tmp/{archive.name}"
@@ -56,6 +64,9 @@ mkdir -p "$target"
 tar -xzf {remote_archive} -C "$target"
 chown -R aiapps:aiapps "$target"
 chmod 755 "$target"
+if [[ -d "$target/protected-media" ]]; then
+  chmod -R a+rX "$target/protected-media"
+fi
 ln -sfn "$target" "$root/current.next"
 mv -Tf "$root/current.next" "$root/current"
 nginx -t

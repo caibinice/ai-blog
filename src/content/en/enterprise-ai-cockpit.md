@@ -1,5 +1,5 @@
 ---
-title: Enterprise AI Cockpit: RAG, Vector Search, and Real-Time Streaming
+title: Enterprise AI Cockpit with RAG, Vector Search, and Real-Time Streaming
 excerpt: Engineering an enterprise AI cockpit featuring decoupled persistent storage, pgvector retrieval with lexical fallbacks, true end-to-end SSE streaming, and strict resource isolation.
 ---
 

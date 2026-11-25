@@ -9,12 +9,7 @@ To systematically address these challenges, the [Enterprise AI Cockpit](/smartCo
 
 ## Decoupling the Indexing and Querying Pipelines
 
-RAG is fundamentally a composite system of two decoupled operational pipelines:
-
-```text
-Indexing Pipeline: Ingestion -> Structural Parsing/Heading Recovery -> Semantic Chunking -> Provenance Tracking -> Embedding -> Vector/Inverted Indexing
-Querying Pipeline: Query -> Coreference Resolution -> Policy/Temporal Filtering -> Dense + Keyword Retrieval -> RRF Fusion Reranking -> Context Assembly -> Generation & Citation
-```
+RAG is fundamentally a composite system of two decoupled operational pipelines: an **Indexing Pipeline** (ingestion, structural parsing with heading recovery, structure-aware chunking, provenance attachment, embedding generation, and persistence into vector and inverted indexes) and a **Querying Pipeline** (coreference stitching, permission and validity-window filtering, dual Dense + Keyword retrieval, RRF fusion reranking, adjacent-chunk assembly, and cited generation).
 
 Both pipelines can introduce informational decay: losing heading context during indexing leaves embeddings detached from business hierarchies; ignoring validity windows during querying leads to confident citations of obsolete policies.
 
@@ -26,9 +21,7 @@ To isolate errors effectively, the system enforces a bottom-up diagnostic workfl
 4. **Context Version Conflict Inspection**: Ensure that conflicting historical versions do not coexist within the final prompt context;
 5. **Model Attribution Assessment**: Verify that the LLM's generated response strictly adheres to the supplied context evidence.
 
-```text
-Diagnostic Flow: Structural Integrity -> Candidate Recall -> Fusion Weighting -> Version Consistency -> Model Attribution
-```
+![Enterprise RAG indexing pipeline, querying pipeline, and five-stage bottom-up diagnostic architecture](/images/rag-knowledge-pipeline.png)
 
 ## Structure-Aware Chunking and Provenance Tracking
 
@@ -101,9 +94,7 @@ The architecture strictly separates static knowledge base content from dynamic M
 
 Tool governance enforces the principle of least privilege: models are only permitted to invoke tools explicitly enabled by the user in the UI. Backend hosts validate tool schemas, enforce execution step limits, and log full execution traces.
 
-```text
-User Authorization -> Tool Directory / Schemas -> Model Planning -> Host Validation & Sandbox Execution -> Observation -> Final Synthesis
-```
+![Separation of responsibilities between Knowledge Base and MCP tools with least-privilege sandbox execution](/images/rag-mcp-governance-boundary.png)
 
 ## Retrieval Lab and Quantitative Evaluation Loop
 

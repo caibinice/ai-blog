@@ -15,16 +15,7 @@ Because data providers vary widely in protocol formats, authentication schemes, 
 
 Task scheduling is driven by dynamic database configurations rather than hardcoded intervals. Deduplication uses a composite idempotent key—`source + external_product_id + target_market`—preventing duplicate entries within the same cycle from distorting ranking weights.
 
-Every ingestion run creates an explicit audit record (`CollectionRun`), capturing start time, source name, item count, status (SUCCESS / PARTIAL / FAILED), and diagnostic notes. When a source encounters network timeouts or credential errors, the daily report explicitly flags the missing status, ensuring complete data transparency.
-
-```text
-CollectionRun Audit Entity
-  ├─ source        Data provider (Rakuten / Yahoo / WooCommerce, etc.)
-  ├─ startedAt     Ingestion trigger timestamp
-  ├─ fetched       Candidate items retrieved in this batch
-  ├─ status        SUCCESS | PARTIAL | FAILED
-  └─ note          Diagnostic reason / Rate limit notes / Credential status
-```
+Every ingestion run creates an explicit audit record (`CollectionRun`), capturing `source` (data provider), `startedAt` (ingestion trigger timestamp), `fetched` (candidate count), `status` (`SUCCESS` / `PARTIAL` / `FAILED`), and `note` (rate-limit or credential diagnostics). When a source encounters network timeouts or credential errors, the daily report explicitly flags the missing status, ensuring complete data transparency.
 
 The backend is built with Spring Boot, managing source adaptation, scheduling, deduplication, currency conversion, and the profit margin engine; MySQL stores trend signals, product pools, historical reports, market configurations, and audit logs; the Vue 3 frontend provides both an analytical cockpit and an administrative back-office.
 
@@ -34,17 +25,9 @@ The backend is built with Spring Boot, managing source adaptation, scheduling, d
 
 Product listings across different platforms are frequently cluttered with marketing buzzwords, brand abbreviations, and multilingual text. The system employs large language models (such as DeepSeek) for title normalization, standardized category mapping, and ranking rationales, operating exclusively on persisted raw data without fabricating synthetic products.
 
-To maintain high availability, a complete fallback mechanism is implemented: if LLM calls time out, exceed rate limits, or encounter exceptions, the pipeline automatically routes through local keyword dictionaries and regex rules for category classification, applying deterministic weighted sorting.
+To maintain high availability, a complete fallback mechanism is implemented: if LLM calls time out, exceed rate limits, or encounter exceptions, the pipeline automatically routes through local keyword dictionaries and regex rules for category classification, applies deterministic weighted sorting, and marks each database record with `normalizedBy = ai | rule`.
 
-```text
-Candidate Normalization Flow:
-  IF LLM service is healthy:
-      Raw Title → Standardized Title, Category Alignment, Ranking Rationale
-  ELSE (Timeout / Error / Unconfigured):
-      Raw Title → Keyword Dictionary Classification
-      Ranking   → Deterministic Weighted Rules
-  Both execution paths write to the product database with normalizedBy = ai | rule
-```
+![CollectionRun audit entity schema and dual-track LLM normalization with deterministic rule fallback](/images/cross-border-audit-and-fallback.png)
 
 This dual-track architecture guarantees that core business flows remain operational independently of external AI APIs. Storing the `normalizedBy` property (`ai` vs. `rule`) facilitates quality auditing and performance comparison.
 

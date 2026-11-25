@@ -17,16 +17,6 @@ Within a multi-branch repository, branches fulfill distinct operational roles:
 
 The governing rule for cross-site feature reuse is: **Never merge factory deployment branches directly into one another. All shared capabilities must first be consolidated into a single atomic commit on `prod_main`, and subsequently cherry-picked into target factory branches.**
 
-```text
-Source Factory Branch (prod_factory_a)
-       │
-       ▼ (cherry-pick -n multiple commits & clean site-specific code)
-Common Trunk (prod_main) ───> Consolidated into 1 atomic commit
-       │
-       ▼ (cherry-pick -x with provenance tracking)
-Target Factory Branch (prod_factory_b)
-```
-
 ## Prohibiting Direct Cross-Branch Merges
 
 In multi-site architectures, the following pattern represents a critical operational risk:
@@ -69,7 +59,7 @@ git commit -m "feat(common): add log platform"
 
 This atomic structure keeps trunk history linear and clean, simplifying downstream cherry-picks and future rollbacks.
 
-## Stage 1: Distillation from Source Factory to Trunk
+## Stage 1 Distillation from Source Factory to Trunk
 
 When promoting a capability from a source factory branch to the trunk:
 
@@ -84,7 +74,7 @@ git show --stat <source_commit_sha>
 3. **Change Filtering**: Execute `cherry-pick -n` and use IDE visual diff tools to discard site-specific logic, ensuring only generic code remains;
 4. **Validation and Push**: Run module-level builds and test suites before pushing to remote `prod_main`.
 
-## Stage 2: Selective Promotion to Target Factory Branches
+## Stage 2 Selective Promotion to Target Factory Branches
 
 Once the feature is established as a clean commit on `prod_main`, promoting it to target factory branches is straightforward:
 
@@ -97,7 +87,7 @@ git cherry-pick -x <trunk_feature_commit_sha>
 
 The `-x` flag automatically appends `(cherry picked from commit ...)` to the commit message, establishing clear traceability. If Factory B requires local configuration adjustments or specialized beans, **these must be committed as a separate, distinct adaptation commit**, preventing local overrides from polluting trunk artifacts.
 
-## Real-World Case: Promoting the Log Platform to Factory B
+## Real-World Case Promoting the Log Platform to Factory B
 
 Consider a logging module developed at Factory A that needs to be deployed to Factory B. The original changes are spread across three commits:
 

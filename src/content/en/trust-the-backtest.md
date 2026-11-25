@@ -11,7 +11,7 @@ To ensure that backtest metrics carry statistical validity and practical executi
 
 The most pervasive and insidious form of look-ahead bias occurs when signal generation and trade execution timestamps are improperly aligned.
 
-If a strategy computes indicators using day $T$'s closing prices, orders can only be executed at the earliest during the $T+1$ market open or intraday session. Multiplying day $T$'s signal directly by day $T$'s price return implies prior knowledge of that day's price movement. This logical flaw generates no runtime exceptions, but fictitiously inflates returns and smooths drawdowns.
+If a strategy computes indicators using day `T` closing prices, orders can only be executed at the earliest during the `T+1` market open or intraday session. Multiplying day `T` signal directly by day `T` price return implies prior knowledge of that day's price movement. This logical flaw generates no runtime exceptions, but fictitiously inflates returns and smooths drawdowns.
 
 In production codebases, temporal causality must be enforced via explicit lags (e.g., `shift(1)` in pandas) and guarded by unit tests:
 
@@ -42,7 +42,7 @@ To eliminate look-ahead leakage in corporate fundamentals, datasets must support
 - `available_at`: The exact timestamp when the filing became publicly accessible on exchange feeds;
 - `revision_type`: Distinguishes between preliminary earnings guidance, flash reports, audited annual filings, and subsequent restatements.
 
-On each rebalancing date $t$, query pipelines must enforce `available_at <= t` and retrieve only the latest disclosure publicly available at that exact moment. When handling accounting restatements, retroactive corrections must not overwrite historic flash disclosures previously known to the market.
+On each rebalancing date `t`, query pipelines must enforce `available_at <= t` and retrieve only the latest disclosure publicly available at that exact moment. When handling accounting restatements, retroactive corrections must not overwrite historic flash disclosures previously known to the market.
 
 ## Execution Friction and Cost Sensitivity Stress Testing
 
@@ -79,7 +79,7 @@ Beyond time-series alignment, asset universe definitions must be protected again
 
 When reviewing strategy backtest reports, evaluate against this audit checklist:
 
-1. Does order execution adhere to strict $T+1$ causality relative to signal generation?
+1. Does order execution adhere to strict `T+1` causality relative to signal generation?
 2. Are fundamental and macroeconomic indicators constrained by Point-in-Time timestamps?
 3. Is the dynamic universe free of survivorship bias, including historic delistings?
 4. Does the matching engine reject orders during trading halts and limit-up/limit-down conditions?

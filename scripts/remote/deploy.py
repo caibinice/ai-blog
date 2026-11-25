@@ -202,7 +202,11 @@ def main() -> None:
         "cross": state / f"cross-{releases['cross']}.tar.gz",
         "cockpit": state / f"cockpit-{releases['cockpit']}.tar.gz",
     }
-    build_archive(archives["blog"], dist=BLOG_ROOT / "dist")
+    build_archive(
+        archives["blog"],
+        dist=BLOG_ROOT / "dist",
+        extra_directories={"protected-media": BLOG_ROOT / "protected-media"},
+    )
     build_archive(
         archives["cross"],
         dist=CROSS_ROOT / "frontend" / "dist",

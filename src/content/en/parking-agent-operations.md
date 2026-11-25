@@ -66,12 +66,9 @@ Language models do not output raw `(x, y, z)` coordinates, which easily drift in
 
 ## Human-confirmed work-order workflow
 
-`workorder.prepare` only creates a draft; staff review the alert, add notes, and explicitly confirm before writing to the database:
+`workorder.prepare` only creates a draft; staff review the alert, add notes, and explicitly confirm before writing to the database. State transitions move cleanly through Pending review, Operator approval, Security assignment, On-site verification, and Operator closure:
 
-```text
-Pending review → Operator approval → Security assignment
-  → On-site verification → Operator closure
-```
+![Human-in-the-loop work-order workflow with confirmation gate, idempotency, and database row locks](/images/parking-workorder-approval-flow.png)
 
 Idempotency keys prevent duplicate creation, open orders on the same alert are reused, and state transitions check row locks and optimistic versions inside transactions. The model handles summarization and drafting, while operational decisions and physical gate controls remain strictly with staff.
 

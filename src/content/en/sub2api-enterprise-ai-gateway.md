@@ -35,12 +35,11 @@ Sub2API solves these problems as a subscription and multi-channel aggregation ga
 
 *Sub2API single-process deployment and runtime topology*
 
-Go's `embed` feature packages the Vite output into the backend executable:
+Go's `embed` feature packages the Vite output cleanly into the backend executable:
 
-    Vue source ── pnpm build ──> backend/internal/web/dist
-                                         │
-                                         ▼
-    Go source ── go build -tags embed ──> one executable with frontend assets
+![Sub2API single-binary build and go:embed packaging flow](/images/sub2api/embed-build-flow.png)
+
+*Sub2API single-binary build and embed packaging flow (Vite + go:embed)*
 
 This design removes production CORS complexity and makes the frontend and API an atomic release unit.
 
@@ -136,8 +135,8 @@ The upstream request uses the downstream `Request.Context()`. Closing the browse
 
 The scheduler first applies hard capability filters, then computes a multi-factor score:
 
-```math
-Score = w_p P + w_l(1-Load) + w_q(1-Queue) + w_e(1-Error) + w_t(1-TTFT) + w_r Reset + w_c Cost
+```text
+Score = w_p * P + w_l * (1 - Load) + w_q * (1 - Queue) + w_e * (1 - Error) + w_t * (1 - TTFT) + w_r * Reset + w_c * Cost
 ```
 
 Error rate and TTFT are smoothed with EWMA. Subscription accounts that are close to a rolling-window reset receive a use-it-or-lose-it bonus. Cost becomes a deciding factor when multiple channels meet the same SLA.
@@ -172,8 +171,9 @@ TTL-based cleanup makes the control self-healing after a gateway crash. The same
 
 The request begins with a soft eligibility check and finishes with an atomic settlement after token usage is known:
 
-```math
-Cost = InputTokens \times InputPrice + OutputTokens \times OutputPrice + CacheTokens \times CachePrice + ReasoningTokens \times ReasoningPrice
+```text
+Cost = (InputTokens × InputPrice) + (OutputTokens × OutputPrice)
+     + (CacheTokens × CachePrice) + (ReasoningTokens × ReasoningPrice)
 ```
 
 `usage_billing_repo.go` opens a PostgreSQL transaction and inserts `(request_id, api_key_id, request_fingerprint)` into a deduplication table. `ON CONFLICT DO NOTHING` turns repeated settlement messages into a no-op. Balance mutation and the immutable usage record are then committed in the same transaction.
@@ -210,8 +210,8 @@ The L1 Ristretto cache removes database and network I/O from the hot path. Singl
 
 Gateway economics come from metered margin, statistical multiplexing, and differentiated SLA tiers. Subscription capacity should not be valued by an abstract monthly figure; it should be measured from 7–14 days of real prompts:
 
-```math
-EquivalentValue = \sum SuccessfulTokens \times OfficialAPIPrice
+```text
+EquivalentValue = Σ(SuccessfulTokens × OfficialAPIPrice)
 ```
 
 A useful capacity report combines equivalent value, success rate, P95 TTFT, 429 share, and actual utilization. These measurements support realistic oversubscription limits and make reset-aware scheduling defensible.

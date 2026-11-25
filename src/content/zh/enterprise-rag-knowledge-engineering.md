@@ -9,12 +9,7 @@ excerpt: 深入解析企业级 RAG 的知识工程落地：从结构感知分块
 
 ## 索引链与查询链的解耦与排障流程
 
-RAG 架构本质上是由相互独立的索引链（Index Pipeline）与查询链（Query Pipeline）构成的复合系统：
-
-```text
-索引链：文件摄取 -> 结构解析/标题恢复 -> 语义分块 -> 来源追踪(Provenance) -> Embedding -> 向量/倒排索引
-查询链：用户提问 -> 指代补全 -> 权限/时效过滤 -> Dense + Keyword 双路召回 -> RRF 融合重排 -> 上下文组装 -> 模型生成与引用
-```
+RAG 架构本质上是由相互独立的 **索引链（Index Pipeline）** 与 **查询链（Query Pipeline）** 构成的复合系统：索引链负责文件摄取、结构解析与标题恢复、结构感知分块、来源追踪（Provenance）、向量化编码及 pgvector / MySQL 双库写入；查询链则串联指代补全、权限与时效过滤、Dense + Keyword 双路召回、RRF 融合重排、上下文组装及带引用生成。
 
 两套链路在不同阶段均可能引发信息衰减：索引阶段丢失章节层级，会导致切片脱离上下文业务语境；查询阶段忽略版本与时效元数据，则极易召回已作废的条款。
 
@@ -26,9 +21,7 @@ RAG 架构本质上是由相互独立的索引链（Index Pipeline）与查询�
 4. **上下文版本冲突**：核查最终上下文是否存在互相矛盾的新旧版本切片；
 5. **模型引用归因**：最后验证大模型是否严格基于提供的上下文证据进行推理。
 
-```text
-排障链路：解析结构完整性 -> 初筛召回覆盖 -> 融合重排权重 -> 上下文版本一致性 -> 模型推理引用
-```
+![企业 RAG 索引链、查询链与五步分层排障架构](/images/rag-knowledge-pipeline.png)
 
 ## 结构感知分块与来源追踪（Provenance）
 
@@ -101,9 +94,7 @@ context_chunks     = merge_adjacent_chunks(deduplicate(final_ranked), top_k)
 
 在权限控制上，系统遵循最小特权原则：模型仅允许规划用户在界面中显式授权的工具集合；后端服务依据 MCP 标准 Schema 严格校验参数合法性，并在安全沙箱中控制执行步数与超时时间，全量记录 Tool Call 轨迹。
 
-```text
-用户显式授权 -> MCP Tool 目录与 Schema -> 模型生成调用计划 -> 宿主参数校验与沙箱执行 -> Observation 回填 -> 模型总结输出
-```
+![知识库与 MCP 工具的职责边界及最小特权执行链路](/images/rag-mcp-governance-boundary.png)
 
 ## Retrieval Lab 检索实验台与评测闭环
 

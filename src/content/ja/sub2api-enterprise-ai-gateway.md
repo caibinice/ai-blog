@@ -37,10 +37,9 @@ Sub2APIは、サブスクリプションと複数チャネルを標準APIへ集�
 
 Goの`embed`でViteの成果物をバックエンド実行ファイルへ組み込みます。
 
-    Vueソース ── pnpm build ──> backend/internal/web/dist
-                                      │
-                                      ▼
-    Goソース ── go build -tags embed ──> フロントエンド内蔵の単一実行ファイル
+![Sub2APIの単一バイナリビルドおよびgo:embed組み込みフロー](/images/sub2api/embed-build-flow.png)
+
+*Sub2APIの単一バイナリビルドと組み込みフロー（Vite + go:embed）*
 
 この構成は本番CORSを単純化し、フロントエンドとAPIを常に同じバージョンで原子的に配布できます。
 
@@ -136,8 +135,8 @@ PostgreSQLは、ID、製品設定、上流アカウント、利用ログなど�
 
 スケジューラは能力条件で候補を絞り、複数の要素からスコアを計算します。
 
-```math
-Score = w_p P + w_l(1-Load) + w_q(1-Queue) + w_e(1-Error) + w_t(1-TTFT) + w_r Reset + w_c Cost
+```text
+Score = w_p * P + w_l * (1 - Load) + w_q * (1 - Queue) + w_e * (1 - Error) + w_t * (1 - TTFT) + w_r * Reset + w_c * Cost
 ```
 
 エラー率とTTFTはEWMAで平滑化します。ローリング時間窓のリセットが近いサブスクリプションには、未使用容量を活用するための加点を与えます。最高点だけへ集中させると新たなホットスポットになるため、Top-K候補に対する重み付きランダム選択で負荷を分散します。
@@ -172,8 +171,9 @@ Score = w_p P + w_l(1-Load) + w_q(1-Queue) + w_e(1-Error) + w_t(1-TTFT) + w_r Re
 
 開始時は利用資格を確認し、生成完了後に確定したTokenで決済します。
 
-```math
-Cost = InputTokens \times InputPrice + OutputTokens \times OutputPrice + CacheTokens \times CachePrice + ReasoningTokens \times ReasoningPrice
+```text
+Cost = (InputTokens × InputPrice) + (OutputTokens × OutputPrice)
+     + (CacheTokens × CachePrice) + (ReasoningTokens × ReasoningPrice)
 ```
 
 `usage_billing_repo.go`はPostgreSQLトランザクション内で、`(request_id, api_key_id, request_fingerprint)`を重複排除テーブルへ挿入します。`ON CONFLICT DO NOTHING`によって同じ決済命令を無処理にし、残高更新とUsageLogを同一トランザクションで確定します。
@@ -210,8 +210,8 @@ L1のRistrettoはホットパスからDBとネットワークI/Oを外します�
 
 ゲートウェイの事業価値は、従量マージン、統計的多重化、SLA別サービスから生まれます。サブスクリプションの供給能力は抽象的な月額ではなく、7〜14日間の実プロンプトから評価します。
 
-```math
-EquivalentValue = \sum SuccessfulTokens \times OfficialAPIPrice
+```text
+EquivalentValue = Σ(SuccessfulTokens × OfficialAPIPrice)
 ```
 
 等価価値に加え、成功率、P95 TTFT、429比率、実利用率を合わせて容量レポートを作ると、現実的なオーバーサブスクリプション上限とリセット考慮型スケジューリングを設計できます。
