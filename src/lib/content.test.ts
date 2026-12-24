@@ -29,22 +29,26 @@ describe('localized static content', () => {
   it.each(locales)('builds deterministic static article pages in %s', (locale) => {
     expect(articlePageCount()).toBe(3)
     expect(listArticlePage(locale, 1)).toHaveLength(6)
-    expect(listArticlePage(locale, 1)[0].slug).toBe('electronics-factory-asrs-logistics-architecture')
+    expect(listArticlePage(locale, 1)[0].slug).toBe('ai-digital-man-companion-architecture')
     expect(listArticlePage(locale, 2).map(({ slug }) => slug)).toEqual([
+      'sub2api-enterprise-ai-gateway',
       'enterprise-rag-knowledge-engineering',
       'multi-branch-feature-migration',
       'enterprise-ai-cockpit',
       'llm-sentiment-walk-forward',
       'cross-border-trends',
-      'trust-the-backtest',
     ])
-    expect(listArticlePage(locale, 3).map(({ slug }) => slug)).toEqual(['ai-quant-system'])
+    expect(listArticlePage(locale, 3).map(({ slug }) => slug)).toEqual([
+      'trust-the-backtest',
+      'ai-quant-system',
+    ])
   })
 
   it('keeps the requested writing dates and cockpit case links', () => {
     expect(getArticle('zh', 'agent-workflow-orchestration')?.date).toBe('2026-10-06')
     expect(getArticle('zh', 'agent-node-monitoring-replay')?.date).toBe('2026-10-15')
     expect(getArticle('zh', 'electronics-factory-asrs-logistics-architecture')?.date).toBe('2026-11-24')
+    expect(getArticle('zh', 'ai-digital-man-companion-architecture')?.date).toBe('2026-12-24')
     for (const locale of locales) {
       for (const slug of ['agent-workflow-orchestration', 'agent-node-monitoring-replay']) {
         expect(getArticle(locale, slug)?.body).toContain('/smartCockpit/workflow')
