@@ -52,6 +52,12 @@ def read_project_ini(
     return scoped_ini(read_ini(SHARED_CREDENTIALS), namespace)
 
 
+def optional_section(
+    parser: configparser.ConfigParser, name: str
+) -> dict[str, str]:
+    return dict(parser[name]) if parser.has_section(name) else {}
+
+
 def commit_id(root: Path) -> str:
     try:
         return subprocess.check_output(
@@ -181,14 +187,14 @@ def main() -> None:
     cockpit_credentials = read_project_ini(COCKPIT_ROOT, "cockpit")
     cross_mysql = cross_credentials["mysql.remote"]
     cross_llm = cross_credentials["deepseek.api"]
-    cross_rakuten = (
-        cross_credentials["rakuten.api"]
-        if cross_credentials.has_section("rakuten.api")
-        else {}
-    )
+    cross_rakuten = optional_section(cross_credentials, "rakuten.api")
+    cross_yahoo = optional_section(cross_credentials, "yahoo.shopping")
+    cross_rainforest = optional_section(cross_credentials, "rainforest.api")
+    cross_apify = optional_section(cross_credentials, "apify.api")
     cockpit_mysql = cockpit_credentials["mysql.remote"]
     cockpit_vector = cockpit_credentials["postgresql.vector"]
     cockpit_llm = cockpit_credentials["deepseek.api"]
+    cockpit_amap = optional_section(cockpit_credentials, "amap.api")
 
     stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     releases = {
@@ -244,7 +250,7 @@ def main() -> None:
             "SOURCE_MODE": "external",
             "AI_ENRICHMENT_ENABLED": "true",
             "DEEPSEEK_BASE_URL": cross_llm.get("base-url", "https://api.deepseek.com"),
-            "DEEPSEEK_API_KEY": cross_llm["api-key"],
+            "DEEPSEEK_API_KEY": cross_llm.get("api-key", cross_llm.get("token", "")),
             "DEEPSEEK_MODEL": cross_llm.get("model", "deepseek-v4-flash"),
             "DEEPSEEK_THINKING_ENABLED": "true",
             "DEEPSEEK_REASONING_EFFORT": "max",
@@ -257,6 +263,9 @@ def main() -> None:
                 "api_base_url",
                 "https://api-gateway-prod.gslb.rdcnw.net",
             ),
+            "YAHOO_SHOPPING_CLIENT_ID": cross_yahoo.get("client_id", ""),
+            "RAINFOREST_API_KEY": cross_rainforest.get("api_key", ""),
+            "APIFY_TOKEN": cross_apify.get("api_token", ""),
         }
     )
     cockpit_env = systemd_env(
@@ -288,6 +297,8 @@ def main() -> None:
             "LLM_MODEL": cockpit_llm.get("model", "deepseek-v4-flash"),
             "LLM_THINKING_ENABLED": "true",
             "LLM_REASONING_EFFORT": "max",
+            "PARKING_OPERATIONS_ENABLED": "true",
+            "PARKING_VISION_MODEL": "deepseek-flash",
             "VECTOR_ENABLED": "true",
             "VECTOR_DATABASE_URL": (
                 "jdbc:postgresql://127.0.0.1:"
@@ -306,7 +317,20 @@ def main() -> None:
                 "/opt/enterprise-ai-cockpit/current/"
                 "mcp-servers/weather-mcp-server.js"
             ),
+            "MCP_AMAP_SERVER": (
+                "/opt/enterprise-ai-cockpit/current/"
+                "mcp-servers/amap-mcp-server.js"
+            ),
             "MCP_REQUEST_TIMEOUT": "30s",
+            "WORKFLOW_DATA_DIR": "/opt/enterprise-ai-cockpit/shared/workflow",
+            "WORKFLOW_MCP_SCRIPT": (
+                "/opt/enterprise-ai-cockpit/current/"
+                "mcp-servers/workflow-mcp-server.js"
+            ),
+            "WORKFLOW_TOOL_PORT": "18083",
+            "WORKFLOW_MODEL": "deepseek-flash",
+            "WORKFLOW_VISION_MODEL": "deepseek-flash",
+            "AMAP_MAPS_API_KEY": cockpit_amap.get("api-key", ""),
             "ACTION_PASSWORD": action_auth["password"],
             "ACTION_TOKEN_SECRET": action_auth["tokenSecret"],
             "ACTION_TOKEN_TTL_MINUTES": "30",
@@ -381,12 +405,28 @@ install_release() {{
   ln -sfn "$root/releases/$release/dist" "$root/www/$web_path.next"
   mv -Tf "$root/www/$web_path.next" "$root/www/$web_path"
   chmod 755 "$root" "$root/releases" "$root/www" "$root/releases/$release"
+  if [[ -d "$root/releases/$release/protected-media" ]]; then
+    chmod -R a+rX "$root/releases/$release/protected-media"
+  fi
 }}
 
 install_release /opt/ai-blog {releases['blog']} {remote_paths['blog']} blog
 install_release /opt/crossborder-trend-report {releases['cross']} {remote_paths['cross']} crossBorderTrend
 install_release /opt/enterprise-ai-cockpit {releases['cockpit']} {remote_paths['cockpit']} smartCockpit
-install -o aiapps -g aiapps -m 600 /tmp/crossborder-app.env /opt/crossborder-trend-report/shared/app.env
+cp /tmp/crossborder-app.env /tmp/crossborder-app.env.merged
+if [[ -s /opt/crossborder-trend-report/shared/app.env ]]; then
+  if grep -q '^JWT_SECRET=' /opt/crossborder-trend-report/shared/app.env; then
+    sed -i '/^JWT_SECRET=/d' /tmp/crossborder-app.env.merged
+  fi
+  awk -F= '
+    NR == FNR {{
+      if ($0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/) managed[$1] = 1
+      next
+    }}
+    $0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/ && !($1 in managed) {{ print }}
+  ' /tmp/crossborder-app.env.merged /opt/crossborder-trend-report/shared/app.env >> /tmp/crossborder-app.env.merged
+fi
+install -o aiapps -g aiapps -m 600 /tmp/crossborder-app.env.merged /opt/crossborder-trend-report/shared/app.env
 install -o aiapps -g aiapps -m 600 /tmp/cockpit-app.env /opt/enterprise-ai-cockpit/shared/app.env
 install -m 644 /tmp/crossborder-trend.service /etc/systemd/system/crossborder-trend.service
 install -m 644 /tmp/enterprise-ai-cockpit.service /etc/systemd/system/enterprise-ai-cockpit.service
@@ -421,7 +461,7 @@ for root in /opt/ai-blog /opt/crossborder-trend-report /opt/enterprise-ai-cockpi
     | sort -nr | tail -n +6 | cut -d' ' -f2- | xargs -r rm -rf
 done
 
-rm -f {' '.join(remote_paths.values())} /tmp/crossborder-app.env /tmp/cockpit-app.env
+rm -f {' '.join(remote_paths.values())} /tmp/crossborder-app.env /tmp/crossborder-app.env.merged /tmp/cockpit-app.env /tmp/crossborder-trend.service /tmp/enterprise-ai-cockpit.service /tmp/ai-platform-nginx.conf /tmp/ai-platform.conf /tmp/ai-platform-routes.conf /tmp/ai-platform-sample-resources
 systemctl stop ai-platform-resource-sample.service >/dev/null 2>&1 || true
 for _attempt in $(seq 1 20); do
   if ! systemctl status ai-platform-resource-sample.service >/dev/null 2>&1; then

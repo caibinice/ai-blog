@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('blog', 'quant', 'crossborder', 'cockpit', 'parking', 'games')]
   [string]$Project,
@@ -22,11 +22,8 @@ $definitions = @{
 }
 $definition = $definitions[$Project]
 $projectRoot = Join-Path $codesRoot $definition.Directory
-$credentialsPath = if ($Project -eq 'games') {
-  Join-Path $projectRoot 'credentials/config.ini'
-} else {
-  Join-Path $blogRoot 'credentials.txt'
-}
+$sharedCredentialsPath = Join-Path $blogRoot 'credentials.txt'
+$localCredentialsPath = Join-Path $projectRoot 'credentials.txt'
 
 function Import-IniFile {
   param([Parameter(Mandatory = $true)][string]$Path)
@@ -48,30 +45,54 @@ function Import-IniFile {
   return $result
 }
 
+function Find-GithubSection {
+  param(
+    [Parameter(Mandatory = $true)]$Credentials,
+    [Parameter(Mandatory = $true)][string]$Namespace
+  )
+  foreach ($section in @("$Namespace.github", 'github')) {
+    if ($Credentials.ContainsKey($section) -and $Credentials[$section].ContainsKey('token') -and -not [string]::IsNullOrWhiteSpace($Credentials[$section]['token'])) {
+      return $Credentials[$section]
+    }
+  }
+  return $null
+}
+
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot '.git'))) {
   throw "项目不存在或不是 Git 仓库：$projectRoot"
 }
-if (-not (Test-Path -LiteralPath $credentialsPath)) {
-  throw "缺少本机凭据：$credentialsPath"
-}
-$credentials = Import-IniFile -Path $credentialsPath
-$token = ''
-foreach ($section in @("$($definition.Namespace).github", 'github')) {
-  if ($credentials.ContainsKey($section) -and $credentials[$section].ContainsKey('token')) {
-    $token = $credentials[$section]['token']
-    break
+
+$credentialsPath = ''
+$githubSection = $null
+if ($Project -eq 'games') {
+  $credentialsPath = Join-Path $projectRoot 'credentials/config.ini'
+  if (-not (Test-Path -LiteralPath $credentialsPath)) {
+    throw "缺少本机凭据：$credentialsPath"
+  }
+  $githubSection = Find-GithubSection -Credentials (Import-IniFile -Path $credentialsPath) -Namespace $definition.Namespace
+} elseif ($Project -eq 'blog') {
+  $credentialsPath = $sharedCredentialsPath
+  if (-not (Test-Path -LiteralPath $credentialsPath)) {
+    throw "缺少本机凭据：$credentialsPath"
+  }
+  $githubSection = Find-GithubSection -Credentials (Import-IniFile -Path $credentialsPath) -Namespace $definition.Namespace
+} else {
+  if (Test-Path -LiteralPath $localCredentialsPath) {
+    $credentialsPath = $localCredentialsPath
+    $githubSection = Find-GithubSection -Credentials (Import-IniFile -Path $localCredentialsPath) -Namespace $definition.Namespace
+  }
+  if ($null -eq $githubSection -and (Test-Path -LiteralPath $sharedCredentialsPath)) {
+    $credentialsPath = $sharedCredentialsPath
+    $githubSection = Find-GithubSection -Credentials (Import-IniFile -Path $sharedCredentialsPath) -Namespace $definition.Namespace
+  }
+  if (-not $credentialsPath) {
+    throw "缺少本机凭据：$localCredentialsPath 或 $sharedCredentialsPath"
   }
 }
-if ([string]::IsNullOrWhiteSpace($token)) {
+if ($null -eq $githubSection) {
   throw "本机凭据 $credentialsPath 缺少 [github] token。"
 }
-$githubSection = if ($credentials.ContainsKey("$($definition.Namespace).github")) {
-  $credentials["$($definition.Namespace).github"]
-} elseif ($credentials.ContainsKey('github')) {
-  $credentials['github']
-} else {
-  @{}
-}
+$token = $githubSection['token']
 $gitUserName = if ($githubSection.ContainsKey('user_name') -and -not [string]::IsNullOrWhiteSpace($githubSection['user_name'])) {
   $githubSection['user_name']
 } else {

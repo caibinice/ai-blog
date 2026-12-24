@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$CodesRoot = '',
   [string]$Proxy = 'http://127.0.0.1:20808',
   [switch]$CloneMissing,
@@ -69,7 +69,8 @@ function Assert-CredentialSection {
   param(
     [Parameter(Mandatory = $true)]$Credentials,
     [Parameter(Mandatory = $true)][string[]]$Sections,
-    [Parameter(Mandatory = $true)][string[]]$Keys
+    [Parameter(Mandatory = $true)][string[]]$Keys,
+    [string]$Label = 'credentials.txt'
   )
   $resolved = $null
   foreach ($candidate in $Sections) {
@@ -80,14 +81,34 @@ function Assert-CredentialSection {
     }
   }
   if ($null -eq $resolved) {
-    throw "credentials.txt 缺少 [$($Sections[0])]。"
+    throw "$Label 缺少 [$($Sections[0])]。"
   }
   foreach ($key in $Keys) {
     $normalizedKey = $key.ToLowerInvariant()
     $value = if ($resolved.ContainsKey($normalizedKey)) { $resolved[$normalizedKey] } else { '' }
     if ([string]::IsNullOrWhiteSpace($value) -or $value -match '(?i)^(<.*>|.*placeholder.*|.*example.*|your[-_].*|.*-token)$') {
-      throw "credentials.txt 的 [$($Sections[0])] $key 未配置。"
+      throw "$Label 的 [$($Sections[0])] $key 未配置。"
     }
+  }
+}
+
+function Resolve-ProjectCredentials {
+  param(
+    [Parameter(Mandatory = $true)][string]$ProjectDirectory,
+    [Parameter(Mandatory = $true)]$SharedCredentials
+  )
+  $localPath = Join-Path (Join-Path $CodesRoot $ProjectDirectory) 'credentials.txt'
+  if (Test-Path -LiteralPath $localPath) {
+    return [pscustomobject]@{
+      Source = 'local'
+      Label  = "$ProjectDirectory\credentials.txt"
+      Data   = (Import-IniFile -Path $localPath)
+    }
+  }
+  return [pscustomobject]@{
+    Source = 'shared-fallback'
+    Label  = 'ai-blog\credentials.txt'
+    Data   = $SharedCredentials
   }
 }
 
@@ -153,20 +174,34 @@ foreach ($project in $projects) {
 $sharedCredentials = Join-Path $CodesRoot 'ai-blog\credentials.txt'
 if (-not $SkipCredentialValidation) {
   if (-not (Test-Path -LiteralPath $sharedCredentials)) {
-    throw "缺少共享凭据：$sharedCredentials"
+    throw "缺少博客及回退凭据：$sharedCredentials"
   }
-  $credentials = Import-IniFile -Path $sharedCredentials
-  Assert-CredentialSection $credentials @('github') @('token')
-  Assert-CredentialSection $credentials @('remote.ssh') @('host', 'port', 'user', 'password', 'root_password')
-  Assert-CredentialSection $credentials @('platform.action') @('password')
-  Assert-CredentialSection $credentials @('quant.mysql.remote', 'mysql.remote') @('host', 'port', 'database', 'user', 'password')
-  Assert-CredentialSection $credentials @('crossborder.mysql.remote') @('host', 'port', 'database', 'user', 'password')
-  Assert-CredentialSection $credentials @('crossborder.rakuten.api') @('application_id', 'access_key', 'affiliate_id')
-  Assert-CredentialSection $credentials @('cockpit.mysql.remote') @('host', 'port', 'database', 'user', 'password')
-  Assert-CredentialSection $credentials @('cockpit.postgresql.vector') @('host', 'port', 'database', 'user', 'password')
-  Assert-CredentialSection $credentials @('cockpit.deepseek.api', 'deepseek.api') @('base-url', 'api-key', 'model')
-  Assert-CredentialSection $credentials @('cockpit.amap.api') @('api-key')
-  Write-Host 'OK credentials=shared namespaces validated (values hidden)'
+  $blogCreds = Import-IniFile -Path $sharedCredentials
+  Assert-CredentialSection $blogCreds @('github') @('token') 'ai-blog\credentials.txt'
+  Assert-CredentialSection $blogCreds @('remote.ssh') @('host', 'port', 'user', 'password', 'root_password') 'ai-blog\credentials.txt'
+  Assert-CredentialSection $blogCreds @('platform.action') @('password') 'ai-blog\credentials.txt'
+
+  $quantCreds = Resolve-ProjectCredentials -ProjectDirectory 'ai-quantitative-trading' -SharedCredentials $blogCreds
+  $quantMysqlSections = if ($quantCreds.Source -eq 'local') { @('mysql.remote') } else { @('quant.mysql.remote', 'mysql.remote') }
+  Assert-CredentialSection $quantCreds.Data $quantMysqlSections @('host', 'port', 'database', 'user', 'password') $quantCreds.Label
+
+  $crossCreds = Resolve-ProjectCredentials -ProjectDirectory 'crossborder-trend-report' -SharedCredentials $blogCreds
+  $crossMysqlSections = if ($crossCreds.Source -eq 'local') { @('mysql.remote') } else { @('crossborder.mysql.remote') }
+  $crossRakutenSections = if ($crossCreds.Source -eq 'local') { @('rakuten.api') } else { @('crossborder.rakuten.api') }
+  Assert-CredentialSection $crossCreds.Data $crossMysqlSections @('host', 'port', 'database', 'user', 'password') $crossCreds.Label
+  Assert-CredentialSection $crossCreds.Data $crossRakutenSections @('application_id', 'access_key', 'affiliate_id') $crossCreds.Label
+
+  $cockpitCreds = Resolve-ProjectCredentials -ProjectDirectory 'enterprise-ai-cockpit' -SharedCredentials $blogCreds
+  $cockpitMysqlSections = if ($cockpitCreds.Source -eq 'local') { @('mysql.remote') } else { @('cockpit.mysql.remote') }
+  $cockpitVectorSections = if ($cockpitCreds.Source -eq 'local') { @('postgresql.vector') } else { @('cockpit.postgresql.vector') }
+  $cockpitLlmSections = if ($cockpitCreds.Source -eq 'local') { @('deepseek.api') } else { @('cockpit.deepseek.api', 'deepseek.api') }
+  $cockpitAmapSections = if ($cockpitCreds.Source -eq 'local') { @('amap.api') } else { @('cockpit.amap.api') }
+  Assert-CredentialSection $cockpitCreds.Data $cockpitMysqlSections @('host', 'port', 'database', 'user', 'password') $cockpitCreds.Label
+  Assert-CredentialSection $cockpitCreds.Data $cockpitVectorSections @('host', 'port', 'database', 'user', 'password') $cockpitCreds.Label
+  Assert-CredentialSection $cockpitCreds.Data $cockpitLlmSections @('base-url', 'api-key', 'model') $cockpitCreds.Label
+  Assert-CredentialSection $cockpitCreds.Data $cockpitAmapSections @('api-key') $cockpitCreds.Label
+
+  Write-Host "OK credentials=blog:local quant:$($quantCreds.Source) crossborder:$($crossCreds.Source) cockpit:$($cockpitCreds.Source) (values hidden)"
 }
 
 if ($InstallDependencies) {

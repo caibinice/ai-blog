@@ -1,18 +1,21 @@
 # 同机部署与回滚
 
-博客是 Vite SSG 静态产物，根路径公开；服务器不安装 Node 或 Maven。
+博客是 Vite SSG 静态产物，根路径公开；服务器不安装 Node 或 Maven（智能座舱
+MCP 节点脚本按需使用服务器上的 `/usr/bin/node`）。
 统一 Nginx 配置同时托管：
 
-- `/`：博客。
+- `/`：博客（静态产物与 `protected-media`；`/api/blog/*` 由量化后端承接）。
 - `/quant/`：AI 量化公开查看，采集、AI、回测和配置写操作使用后端短期令牌。
 - `/crossBorderTrend/`：公开前台，采集使用操作令牌，管理区使用项目 JWT。
-- `/smartCockpit/`：智能座舱公开查看，聊天、上传和报告等操作使用后端短期令牌。
+- `/smartCockpit/`：智能座舱公开查看，聊天、上传和报告等操作使用后端短期令牌；
+  同时承接停车 Agent/视觉接口与游戏联机 WebSocket（`/smartCockpit/api/games/ws`）。
 - `/smartParking/`：智慧停车独立静态前端；`/smartParking/mobile` 为精细横屏手机页面。
-- `/games/pindou/`：拼豆游戏独立静态前端，源码在 Games 仓库，100 关。
+- `/games/`：多游戏合集独立静态前端，源码在 Games 仓库。
 
 ### 三维停车独立发布
 
-新增仓库固定目录`E:\codes\3dSmartParking`，使用博客共享凭据和量化项目的RemoteClient：
+新增仓库固定目录 `E:\codes\3dSmartParking`，本地无 `credentials.txt` 时回退读取博客
+共享凭据，并使用量化项目的 `RemoteClient`：
 
 ```powershell
 cd E:\codes\3dSmartParking
@@ -23,12 +26,12 @@ npm run build
 E:\codes\ai-quantitative-trading\.venv\Scripts\python.exe scripts\deploy.py
 ```
 
-发布目录`/opt/3d-smart-parking/releases/<timestamp>`，`www`软链接指向当前release。
-首次发布在共享Nginx路由追加停车片段；博客本地的`ai-platform-routes.conf`也保留相同路由，后续统一部署不会覆盖丢失。
-发布前备份共享Nginx片段，配置错误或HTTP自检失败时恢复原链接与配置。
-HTML、模型短期缓存，带指纹JS/CSS长期缓存，预压缩文件由gzip_static提供。
+发布目录 `/opt/3d-smart-parking/releases/<timestamp>`，`www` 软链接指向当前 release。
+首次发布在共享 Nginx 路由追加停车片段；博客本地的 `ai-platform-routes.conf` 也保留相同路由，后续统一部署不会覆盖丢失。
+发布前备份共享 Nginx 片段，配置错误或 HTTP 自检失败时恢复原链接与配置。
+HTML、模型短期缓存，带指纹 JS/CSS 长期缓存，预压缩文件由 `gzip_static` 提供。
 
-此项目为前端模拟数据演示，不新增后台服务；原四仓库bootstrap和全量发布保持原范围。
+此项目为前端模拟数据演示（AI 视觉与运营 Agent 走智能座舱后端），不新增独立后台服务；原四仓库 bootstrap 和全量发布保持原范围。
 
 ### 多游戏独立发布（Games）
 
@@ -52,17 +55,17 @@ pwsh -File scripts\deploy.ps1 -Games 'pindou,goose'   # 同时发布所选游戏
 ```
 
 入口执行源码检查、全部游戏 / 构建测试、选定游戏构建、凭据排除审计及 Python 发布测试，
-再打包上传 dist。`-BuildOnly` 只运行本地门禁；`-SkipInstall` 仅跳过 npm ci。
+再打包上传 dist。`-BuildOnly` 只运行本地门禁；`-SkipInstall` 仅跳过 `npm ci`。
 博客 `scripts/remote/deploy_pindou.py` 是兼容入口，显式转调 `-Games pindou`，而不是发布全部游戏。
 
 - 地址：[游戏大厅](https://caibinice.com/games/)、[拼豆](https://caibinice.com/games/pindou/)、
-  [抓大鹅 3D](https://caibinice.com/games/goose/)。拼豆原地址、100 关与 Cookie 不变。
-- 源码：`games/pindou/`、`games/goose/` 平级独立，新游戏按同一结构扩展。
+  [抓大鹅 3D](https://caibinice.com/games/goose/) 等。拼豆原地址、100 关与 Cookie 不变。
+- 源码：`games/<id>/` 平级独立，新游戏按同一结构扩展。
 - 包：`dist/` 内选定游戏、共享大厅、gzip、manifest v2 / SHA-256，不含凭据或源码工具。
 - 服务器：`/opt/games/releases/<UTC时间>-<Git提交>/www/games/<id>/`；
   `/opt/games/www` 原子软链接指向当前完整 release。旧 `/opt/pindou` 保留作迁移回滚。
 - Nginx：`/etc/nginx/snippets/ai-platform-routes.conf` 的 `begin-games-static-app` 块，
-  映射 `/games/` 及所有子游戏，镜像 `deploy/nginx/games.conf`。
+  映射 `/games/`、`/smartCockpit/api/games/ws` 及所有子游戏，镜像 `deploy/nginx/games.conf`。
 - 单发：继承旧完整 release，只替换所选游戏；未选游戏逐文件哈希核验不变。
   批量发：新目录中准备所有产物，再一次切换整个 www。
 - 凭据：仅 Games 忽略的 `credentials/config.ini` 的 `[github]` / `[remote.ssh]`，不借用博客环境。
@@ -74,16 +77,25 @@ pwsh -File scripts\deploy.ps1 -Games 'pindou,goose'   # 同时发布所选游戏
 拼豆历史见 [`pindou-game.md`](pindou-game.md)，抓大鹅实现见
 [Goose 说明](https://github.com/caibinice/games/blob/main/games/goose/docs/README.md)。
 
-本地运行 `pwsh -File scripts/deploy.ps1` 会按 lockfile 重装三个前端依赖，
-执行博客检查、两个 Java 项目测试/打包及各自前端生产构建，再上传静态文件
-和 JAR。release 分别位于各自
-`/opt/.../releases/<timestamp-commit>`；`current` 软链接原子切换，最近
-保留五版。服务器仅安装 OpenJDK 17 headless。
+### 博客独立发布与四仓库全量发布
+
+- **仅发布博客静态站**：运行 `pwsh -File scripts/deploy-blog.ps1`，上传 `dist/` 与
+  `protected-media/`，原子切换 `/opt/ai-blog/current` 并开放 `protected-media` 只读权限，
+  不覆盖共享 Nginx 配置。
+- **仅更新 Nginx 配置**：运行量化 `.venv` 下的 `scripts/remote/deploy_nginx.py`，
+  先备份再执行 `nginx -t` 并 reload，失败自动恢复。
+- **四仓库统一全量发布**：本地运行 `pwsh -File scripts/deploy.ps1` 会按 lockfile
+  重装三个前端依赖，执行博客检查、两个 Java 项目测试/打包及各自前端生产构建，
+  再发布量化项目并上传博客与两个 Java 项目的静态文件和 JAR。全量脚本
+  `scripts/remote/deploy.py` 已与跨境、智能座舱独立发布脚本对齐全部环境变量
+  （含跨境 Yahoo/Rainforest/Apify 与既有 `JWT_SECRET` 保留，以及智能座舱的停车运营、
+  高德 MCP、工作流配置和博客 `protected-media` 权限）。
+  release 分别位于各自 `/opt/.../releases/<timestamp-commit>`；`current` 软链接原子切换，
+  最近保留五版。服务器仅安装 OpenJDK 17 headless。
 
 发布机必须按 [`new-machine-setup.md`](new-machine-setup.md) 将四个仓库以固定
 目录名放在同一父目录；四个仓库都使用 `main`。发布脚本启动时会先验证
-目录、origin、分支、基础工具和
-共享凭据，并在缺少依赖时提示先运行统一 bootstrap。
+目录、origin、分支、基础工具和凭据，并在缺少依赖时提示先运行统一 bootstrap。
 
 ## 域名、HTTPS 与 ICP
 
@@ -110,14 +122,22 @@ curl.exe --noproxy "*" -I `
 短期 IP 证书，运行时间为北京时间 03:17 和 12:17，避开 DeepSeek 峰值
 计价时段。
 
+## 凭据优先级与环境文件
+
 环境文件和管理令牌在 `/opt/.../shared`，统一操作口令及签名密钥的本地
 副本位于忽略的 `.deploy/action-auth.json`。口令不进入前端、README 或
-Git。数据库、模型、Rakuten 和 SSH 等真实凭据默认从博客根目录下被忽略
-的 `credentials.txt` 读取；某个项目根目录存在自己的 `credentials.txt`
-时，本地文件完整覆盖该项目的共享配置。共享文件中的项目专属段使用
-`quant.*`、`crossborder.*`、`cockpit.*` 前缀。
-`[platform.action] password` 提供首次部署所需的统一操作口令；本机签名
-密钥仍只生成在 `.deploy/`，无需跨机器复制。
+Git。本机真实凭据遵循以下固定优先级：
+
+1. **项目本地优先**：日常维护以各项目根目录自己的 `credentials.txt` 为准
+   （`games` 独立使用 `credentials/config.ini`）。只要项目根目录存在自己的
+   `credentials.txt`，构建、发布和推送脚本都优先读取该项目本地文件。
+2. **博客目录管自己、无本地文件时回退**：博客根目录被忽略的
+   `ai-blog/credentials.txt` 优先管理博客自身配置（GitHub/SSH、本地翻译
+   DeepSeek）及平台统一项（`[platform.action]`）；仅当某个兄弟项目根目录
+   **没有**自己的 `credentials.txt` 时，才回退读取 `ai-blog/credentials.txt`
+   中对应的 `quant.*`、`crossborder.*`、`cockpit.*` 命名空间段（或公共段）。
+3. 首次部署所需的统一操作口令来自 `[platform.action] password`；本机签名
+   密钥仍只生成在 `.deploy/`，无需跨机器复制。
 
 回滚时将对应项目的 `current` 指向上一 release，修复其
 `www/<path>` 软链接并重启对应服务。切换 Nginx 前必须执行

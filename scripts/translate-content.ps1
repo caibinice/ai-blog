@@ -106,8 +106,10 @@ foreach ($target in $targets) {
             Write-Host "Skipped existing $($source.Name) -> $($target.Code)"
             continue
         }
-        $translated = Invoke-Translation -Text (Get-Content -Raw -LiteralPath $source.FullName -Encoding UTF8) -Language $target.Language -Format markdown
-        if ($translated -notmatch '^---' -or $translated -notmatch '/(quant|crossBorderTrend|smartCockpit)/') {
+        $sourceRaw = Get-Content -Raw -LiteralPath $source.FullName -Encoding UTF8
+        $translated = Invoke-Translation -Text $sourceRaw -Language $target.Language -Format markdown
+        $sourceHasProjectPath = $sourceRaw -match '/(quant|crossBorderTrend|smartCockpit|smartParking)/'
+        if ($translated -notmatch '^---' -or ($sourceHasProjectPath -and $translated -notmatch '/(quant|crossBorderTrend|smartCockpit|smartParking)/')) {
             throw "Translation validation failed for $($source.Name) ($($target.Code))."
         }
         Set-Content -LiteralPath $destination -Value $translated -Encoding UTF8
