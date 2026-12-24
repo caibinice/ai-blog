@@ -9,13 +9,10 @@ AI。Vue 3 + TypeScript + Vite SSG 构建，服务器只托管静态文件。
 - `bright`、`tech-black`、`cute-pink` 三套持久化主题。
 - 首页、文章、项目、官方 AI 动态、匿名留言和隐藏管理页。
 - 文章表格使用主题自适应样式，窄屏设备可横向滚动阅读。
-- 文章高清配图保存在 `protected-media/images/`，公开目录只放模糊预览图
-  （`public/images-preview/`，由 `scripts/build-media-previews.py` 生成），
-  登录后通过 `/api/blog/media/*` 查看原图。
+- 文章高清配图直接放在 `public/images/`，无需登录即可浏览原图并支持点击放大查看细节。
 - 预渲染 metadata、分享图、站点地图；支持减少动效、减少透明度和高
   对比度偏好。
-- 留言、AI 新闻、博客用户登录与受保护媒体代理复用 AI 量化 FastAPI/MySQL，
-  不运行额外博客后端。
+- 留言与 AI 新闻复用 AI 量化 FastAPI/MySQL，不运行额外博客后端。
 - AI 动态每 6 小时生成稳定快照，仅保留最近 7 天内容，并支持来源筛选
   与分页。
 

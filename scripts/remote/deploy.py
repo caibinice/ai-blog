@@ -149,6 +149,8 @@ def build_archive(
         if jar is not None:
             bundle.add(jar, arcname="app.jar")
         for arcname, directory in (extra_directories or {}).items():
+            if not directory.exists():
+                continue
             for source in sorted(directory.rglob("*")):
                 if source.is_file():
                     bundle.add(
@@ -211,7 +213,6 @@ def main() -> None:
     build_archive(
         archives["blog"],
         dist=BLOG_ROOT / "dist",
-        extra_directories={"protected-media": BLOG_ROOT / "protected-media"},
     )
     build_archive(
         archives["cross"],

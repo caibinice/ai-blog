@@ -5,26 +5,13 @@ import MarkdownIt from 'markdown-it'
 import { useHead } from '@unhead/vue'
 import { getArticle } from '../lib/articles'
 import { localizedPath } from '../lib/i18n'
-import { useBlogAuth } from '../lib/useBlogAuth'
 import { useLocale } from '../lib/useLocale'
 
 const props = defineProps<{ slug: string }>()
 const { locale, t } = useLocale()
-const { authenticated, openAuthModal, ensureAuthLoaded } = useBlogAuth()
 const article = computed(() => getArticle(locale.value, props.slug))
 
 const lightbox = ref<{ src: string; alt: string; scale: number } | null>(null)
-
-function toPreviewPath(src: string): string {
-  const match = src.match(/^\/images\/(.+)\.[^.\/]+$/)
-  if (!match) return src
-  return `/images-preview/${match[1]}.jpg`
-}
-
-function toProtectedPath(src: string): string {
-  if (!src.startsWith('/images/')) return src
-  return `/api/blog/media/${src.slice('/images/'.length)}`
-}
 
 const md = new MarkdownIt({ html: false, linkify: true, typographer: true })
 md.renderer.rules.table_open = () => (
@@ -50,25 +37,11 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
       : self.renderToken(tokens, index, options)
   }
   const safeAlt = md.utils.escapeHtml(alt)
-  if (!authenticated.value) {
-    const safePreview = md.utils.escapeHtml(toPreviewPath(src))
-    const safeAction = md.utils.escapeHtml(t.value.mediaLockedAction)
-    const safeHint = md.utils.escapeHtml(t.value.mediaLockedHint)
-    return (
-      `<span class="article-media-card is-locked" data-media-locked="1" data-media-alt="${safeAlt}" role="button" tabindex="0" aria-label="${safeAction}">` +
-      `<img src="${safePreview}" alt="${safeAlt}" loading="lazy" />` +
-      `<span class="media-lock-overlay">` +
-      `<span class="media-lock-pill">${safeAction}</span>` +
-      `<span class="media-lock-hint">${safeHint}</span>` +
-      `</span>` +
-      `</span>`
-    )
-  }
-  const safeHd = md.utils.escapeHtml(toProtectedPath(src))
+  const safeSrc = md.utils.escapeHtml(src)
   const safeZoom = md.utils.escapeHtml(t.value.mediaZoomHint)
   return (
-    `<span class="article-media-card is-unlocked" data-media-hd="${safeHd}" data-media-alt="${safeAlt}" role="button" tabindex="0" aria-label="${safeZoom}">` +
-    `<img src="${safeHd}" alt="${safeAlt}" loading="lazy" />` +
+    `<span class="article-media-card is-unlocked" data-media-hd="${safeSrc}" data-media-alt="${safeAlt}" role="button" tabindex="0" aria-label="${safeZoom}">` +
+    `<img src="${safeSrc}" alt="${safeAlt}" loading="lazy" />` +
     `<span class="media-zoom-pill">${safeZoom}</span>` +
     `</span>`
   )
@@ -76,7 +49,6 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 
 const rendered = computed(() => {
   if (!article.value) return ''
-  void authenticated.value
   void t.value
   return md.render(article.value.body)
 })
@@ -85,10 +57,6 @@ function handleMediaTrigger(target: EventTarget | null) {
   if (!(target instanceof Element)) return
   const card = target.closest('.article-media-card')
   if (!card) return
-  if (card.getAttribute('data-media-locked') === '1') {
-    openAuthModal('login')
-    return
-  }
   const hd = card.getAttribute('data-media-hd')
   if (hd) {
     lightbox.value = {
@@ -105,14 +73,6 @@ function handleProseKeydown(event: KeyboardEvent) {
     if (target instanceof Element && target.closest('.article-media-card')) {
       event.preventDefault()
       handleMediaTrigger(target)
-    }
-  }
-}
-
-function handleMediaError(event: Event) {
-  if (authenticated.value && event.target instanceof HTMLImageElement) {
-    if (event.target.getAttribute('src')?.startsWith('/api/blog/media/')) {
-      void ensureAuthLoaded(true)
     }
   }
 }
@@ -188,7 +148,6 @@ useHead(computed(() => ({
       v-html="rendered"
       @click="handleMediaTrigger($event.target)"
       @keydown="handleProseKeydown"
-      @error.capture="handleMediaError"
     />
     <a v-if="article.projectPath" class="project-cta glass-panel" :href="article.projectPath" target="_blank" rel="noopener noreferrer">
       <span>{{ t.viewProject }}</span>

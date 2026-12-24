@@ -1,18 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed } from 'vue'
 import { useHead } from '@unhead/vue'
-import AuthModal from './components/AuthModal.vue'
 import BackToTop from './components/BackToTop.vue'
 import SiteHeader from './components/SiteHeader.vue'
 import SiteFooter from './components/SiteFooter.vue'
-import { ensureAuthLoaded } from './lib/useBlogAuth'
 import { useLocale } from './lib/useLocale'
 
 const { t } = useLocale()
 useHead(computed(() => ({ title: t.value.tabBrand })))
-onMounted(() => {
-  void ensureAuthLoaded()
-})
 </script>
 
 <template>
@@ -28,6 +23,5 @@ onMounted(() => {
     </main>
     <BackToTop />
     <SiteFooter />
-    <AuthModal />
   </div>
 </template>

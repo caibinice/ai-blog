@@ -31,6 +31,7 @@ export const articleMeta: ArticleMeta[] = [
   { slug: 'agent-node-monitoring-replay', date: '2026-10-15', tags: ['AI Agent', 'Observability', 'SSE', 'Replay'], projectPath: '/smartCockpit/workflow' },
   { slug: 'electronics-factory-asrs-logistics-architecture', date: '2026-11-24', tags: ['Architecture', 'WMS', 'WES', 'Automation', 'Hardware'] },
   { slug: 'ai-digital-man-companion-architecture', date: '2026-12-24', tags: ['AI Agent', 'Architecture', 'Digital Human', 'Multimodal', 'Harness'] },
+  { slug: 'ai-digital-man-memory-refactoring', date: '2027-01-15', tags: ['AI Agent', 'Memory', 'RAG', 'Context Engineering', 'Digital Human'] },
 ]
 
 const modules = import.meta.glob('../content/**/*.md', {

@@ -20,13 +20,17 @@ We locked four non-negotiable boundaries before writing business code:
 1. **Monolith first, capability-decoupled ports**: A single Python / FastAPI process serves the Vue 3 frontend bundle, streaming chat, QQ Bot gateway, and background life loop. PostgreSQL handles relational state, text/vector search slots, `SKIP LOCKED` leased jobs, and an idempotent delivery outbox—no extra middleware. LLM reasoning, vision, embeddings, and optional cloud speech sit behind swappable ports, keeping memory footprint small on modest hosts. If real-time voice concurrency later warrants splitting web and worker processes, a role switch splits the exact same codebase.
 2. **One relationship, one continuous thread**: There is no "New Conversation" button. A database constraint on `(account_id, agent_id)` guarantees that one user and one persona share a single lifelong timeline. Refreshing the browser, switching between QQ on mobile and the desktop web console, or stepping into the 3D voice stage all write to and read from the same continuous thread.
 3. **One bot per persona, dual logical isolation in one database**: Anticipating future personas with distinct styles, the system avoids mid-thread "skin swapping." Each bot entry binds strictly to one persona, while all private messages, memories, hooks, and user images are scoped to `(account_id, agent_id)`. Meanwhile, the character's own public persona lore and public surfing diaries stay shared under `account_id IS NULL`. That creates a dual wall against leakage: **User B never hears User A's private stories, and Persona 2 never knows about a reminder promised by Persona 1**.
-4. **Warm companion upfront, precise observability in back**: The chat UI hides every engineering knob—no token counters, prompt dumps, or tool logs. Behind `/admin`, a dedicated dark-mode Turn Inspector records the exact persona slices, routing reasons, tool calls, and recalled memory sources for every turn, paired with a global kill switch that halts proactive outreach in one click.
+4. **Warm companion upfront, precise observability in back**: The chat UI hides every engineering knob—no token counters, prompt dumps, or tool logs. Behind the admin console, a dedicated dark-mode Turn Inspector records the exact persona slices, routing reasons, tool calls, and recalled memory sources for every turn, paired with a global kill switch that halts proactive outreach in one click.
 
 Mapping those four boundaries onto a layered topology gives the overall runtime architecture below:
 
 ![Figure 1 Four-layer architecture and dual logical isolation of the AI digital companion](/images/digital-man-overall-architecture.png)
 
 Two early details paid off immediately. First, **external browsing tools are strictly read-only and hold zero channel-sending credentials**, treating all scraped web pages as untrusted text so prompt injection cannot hijack outbound messages. Second, **messages are modeled from day one as independent bubble rows with structured multimodal parts**, making later support for images, stickers, and voice transcripts schema-stable.
+
+The main companion frontend stays intentionally calm: a left-hand contact roster with one continuous thread per character, a unified multi-bubble timeline merging Web and QQ messages in the center, and a right-hand drawer presenting her public surfing diaries (objective notes paired with subjective takes), keeping every model knob out of sight:
+
+![Figure 2 Live companion frontend showing the single-thread roster, cross-channel multi-bubble chat, and public surfing diaries](/images/digital-man-ui-companion.png)
 
 ## 2. Disciplined Open-Source Review Why None of Eight Popular Frameworks Was Adopted Whole
 
@@ -62,14 +66,14 @@ That evidence led to a pivotal architectural principle: **fix the Harness first 
 
 We rebuilt the dialogue harness around four targeted changes:
 
-### 1. Sliced Persona Loading (`SOUL.md`) + Anti-AI IM Style Rules
+### 1. Sliced Persona Loading + Anti-AI IM Style Rules
 
 Stuffing a multi-thousand-word persona bible—backstory, positive examples, negative anti-patterns, and diary rules—into every system prompt wastes tokens and causes models to accidentally echo forbidden phrases or repeat sample stories ("a ticket found inside a used book") as real events from today.
 
-We introduced explicit runtime slices inside `SOUL.md`:
+We introduced explicit runtime slices inside the persona specification:
 - **Persistent core slice**: Identity, interaction priorities, and **only the single active familiarity tier** (`acquaintance` / `friend` / `confidant`);
 - **0–2 dynamic positive examples, zero negative examples**: Anti-examples stay strictly in human review docs, and injected samples carry an explicit boundary forbidding reuse of sample events as real experiences;
-- **Dedicated `humanizer-im` conversational rules**: Banning clickbait summary tropes, three-item parallel lists, em-dashes, and rigid trailing wrap-up punchlines. Before tool snippets reach the model, clickbait hashtags are stripped and the character is nudged to share just **one vivid detail** in plain speech so the conversation breathes.
+- **Dedicated casual IM style constraints**: Banning clickbait summary tropes, three-item parallel lists, em-dashes, and rigid trailing wrap-up punchlines. Before tool snippets reach the model, clickbait hashtags are stripped and the character is nudged to share just **one vivid detail** in plain speech so the conversation breathes.
 
 ### 2. From Hardcoded Keywords to Cheap Social Routing + LangGraph Tool Loops
 
@@ -89,7 +93,7 @@ Rather than waiting for every feature to finish before building evals, we added 
 
 Here is the end-to-end dialogue harness flow alongside the before/after metrics on our 8-turn paired conversation test:
 
-![Figure 2 Online dialogue harness orchestration and tiered social routing workflow](/images/digital-man-dialogue-harness-flow.png)
+![Figure 3 Online dialogue harness orchestration and tiered social routing workflow](/images/digital-man-dialogue-harness-flow.png)
 
 Across the same 8-turn sequence (greeting, venting, sticker-only reply, portrait fetch, non-duplicate swap, comfort, and topic closure) on the same model, median time-to-first-visible-bubble dropped from **3.105s to 1.08s**, model calls fell from **16 to 10**, tool executions dropped from **8 to 2**, and total input tokens fell by **90.8%**. More importantly, when the user sighed "forget it," she simply replied "alright, let's leave it there" instead of launching a follow-up interrogation.
 
@@ -106,7 +110,7 @@ Our design principle fits in one sentence: **browse the world often to build rea
 
 Every outbound candidate must pass one final rule: **the model only drafts content; deterministic code inside `SocialPacingGate` makes the last-second send/cancel decision.**
 
-![Figure 3 Four dynamic background wakeups and six deterministic SocialPacingGate checks](/images/digital-man-lifeloop-pacing-gate.png)
+![Figure 4 Four dynamic background wakeups and six deterministic SocialPacingGate checks](/images/digital-man-lifeloop-pacing-gate.png)
 
 Two small product details on top of this gate proved especially memorable:
 
@@ -119,20 +123,24 @@ Many digital human projects stall because they dive into 3D rigging and low-late
 
 Three architectural choices enforce that decoupling:
 
-1. **One continuous timeline across every modality**: Typing in web chat, sending a photo on QQ, talking hands-free in `/stage`, snapping a webcam frame, or uploading a short video (sampled at 5% / 50% / 95% with duplicate-frame suppression) all feed into the same conversation turns—never a parallel voice-only history. Acoustic cues like laughter or sighs inform phrasing for the current turn only and never write directly into permanent user facts, preventing ASR mishearings from corrupting long-term memory.
+1. **One continuous timeline across every modality**: Typing in web chat, sending a photo on QQ, talking hands-free on the 3D stage, snapping a webcam frame, or uploading a short video (sampled at 5% / 50% / 95% with duplicate-frame suppression) all feed into the same conversation turns—never a parallel voice-only history. Acoustic cues like laughter or sighs inform phrasing for the current turn only and never write directly into permanent user facts, preventing ASR mishearings from corrupting long-term memory.
 2. **Segmented streaming speech with swappable profiles**: Speech engines run behind selectable profiles—local CPU (SenseVoice + MeloTTS / Kokoro), on-demand local GPU subprocess (Qwen3-TTS, auto-exiting after 60 seconds idle to free VRAM), or cloud streaming—falling back gracefully to text if audio fails. For casual spoken replies, the server emits a `speech.prefix` event as soon as the first stable sentence forms, trimming perceived wait time, while holding back tool turns or action-tagged bubbles until finalized so raw markup is never spoken aloud.
-3. **Five independent layers on the 3D stage**: The `/stage` route drives a 3D frontal portrait (12 morph channels) in Three.js and supports temporarily loading local VRM or GLB avatars. The key architectural decision is channel isolation across five layers: local breathing/blinking baseline (L0), backend Presence state (L1), semantic expression/gestures (L2), audio-clock-locked mouth lip-sync (L3), and gaze tracking plus tap feedback (L4). When the user interrupts mid-sentence, the browser mutes immediately, releases *only* the mouth channel, cancels the server turn, and discards late audio packets by `turn_id`—leaving her natural gaze and expression intact.
+3. **Five independent layers on the 3D stage**: The 3D live stage drives a frontal 3D portrait (12 morph channels) in Three.js and supports temporarily loading local VRM or GLB avatars. The key architectural decision is channel isolation across five layers: local breathing/blinking baseline (L0), backend Presence state (L1), semantic expression/gestures (L2), audio-clock-locked mouth lip-sync (L3), and gaze tracking plus tap feedback (L4). When the user interrupts mid-sentence, the browser mutes immediately, releases *only* the mouth channel, cancels the server turn, and discards late audio packets by `turn_id`—leaving her natural gaze and expression intact.
 
-![Figure 4 Brain-body decoupling across multimodal pipeline, 3D five-layer protocol, and four-phase roadmap](/images/digital-man-multimodal-3d-layers.png)
+![Figure 5 Brain-body decoupling across multimodal pipeline, 3D five-layer protocol, and four-phase roadmap](/images/digital-man-multimodal-3d-layers.png)
+
+Inside the 3D live stage, the left pane drives the five-channel portrait (with local model swapping), the top-right displays the active speech profile (`SenseVoice · Qwen3 · GPU`), the transcript shares the exact same continuous conversation thread as the text chat, and the bottom bar gathers microphone, webcam snapshot, short-video sampling, mute, and barge-in controls:
+
+![Figure 6 Live 3D portrait voice stage showing the layered avatar, shared continuous transcript, and multimodal call controls](/images/digital-man-ui-stage-3d.png)
 
 ## 6. Hidden Reefs After the Architecture Works Why the Next Post Focuses on Memory
 
 With the monolith, dual channels, dialogue harness, life loop, and multimodal 3D stage working end to end, the architecture held up well in short interactions.
 
 Yet as soon as we stretched evaluation across days, weeks, and 100+ turns, deeper cracks surfaced that architecture alone couldn't hide:
-- Correcting "I work in Changzhou" to "actually Suzhou" updated the fact table properly, but stale rolling summaries still carried Changzhou—and when a rephrased question ("where do I commute every day?") missed fact lookup, only the wrong city reached the model.
+- Correcting "I work in Ningbo" to "actually Hangzhou" updated the fact table properly, but stale rolling summaries still carried Ningbo—and when a rephrased question ("where do I commute every day?") missed fact lookup, only the wrong city reached the model.
 - Daytime extraction wrote `workplace` while nightly reflection wrote `work_city`, letting conflicting attributes coexist side by side.
-- Casually mentioning "my colleague loves wetland birdwatching" queued a birdwatching proactive share aimed at the user themselves.
+- Casually mentioning "my colleague loves birdwatching at Xixi Wetland" queued a birdwatching proactive share aimed at the user themselves.
 - How large should the foreground history budget really be (2.2K vs. 8K/16K with prefix caching)? And where does enabling reasoning (`low` / `high` / `max`) actually improve quality enough to justify the latency and token budget across chat, background extraction, and nightly reflection?
 
-Right at that turning point, I dug into Anthropic / Claude's agent memory engineering work (Dreaming consolidation and Knowledge Wiki patterns) and ran over 300 live controlled model experiments to overhaul long-term memory, context budgets, and reasoning tiers. In the next post, we will unpack the real gap behind those "65% vs. 95% RAG replacement" claims and walk through the full memory refactor and benchmark findings.
+Right at that turning point, I dug into Anthropic / Claude's agent memory engineering work (Dreaming consolidation and Knowledge Wiki patterns) and ran over 360 live controlled model experiments to overhaul long-term memory, context budgets, and reasoning tiers. In the next post, we will unpack the real gap behind those "65% vs. 95% RAG replacement" claims and walk through the full memory refactor and benchmark findings.

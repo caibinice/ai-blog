@@ -4,7 +4,7 @@
 MCP 节点脚本按需使用服务器上的 `/usr/bin/node`）。
 统一 Nginx 配置同时托管：
 
-- `/`：博客（静态产物与 `protected-media`；`/api/blog/*` 由量化后端承接）。
+- `/`：博客（静态产物与公开配图；留言与 AI 动态 `/api/blog/*` 由量化后端承接）。
 - `/quant/`：AI 量化公开查看，采集、AI、回测和配置写操作使用后端短期令牌。
 - `/crossBorderTrend/`：公开前台，采集使用操作令牌，管理区使用项目 JWT。
 - `/smartCockpit/`：智能座舱公开查看，聊天、上传和报告等操作使用后端短期令牌；
@@ -79,9 +79,8 @@ pwsh -File scripts\deploy.ps1 -Games 'pindou,goose'   # 同时发布所选游戏
 
 ### 博客独立发布与四仓库全量发布
 
-- **仅发布博客静态站**：运行 `pwsh -File scripts/deploy-blog.ps1`，上传 `dist/` 与
-  `protected-media/`，原子切换 `/opt/ai-blog/current` 并开放 `protected-media` 只读权限，
-  不覆盖共享 Nginx 配置。
+- **仅发布博客静态站**：运行 `pwsh -File scripts/deploy-blog.ps1`，上传 `dist/`，
+  原子切换 `/opt/ai-blog/current`，不覆盖共享 Nginx 配置。
 - **仅更新 Nginx 配置**：运行量化 `.venv` 下的 `scripts/remote/deploy_nginx.py`，
   先备份再执行 `nginx -t` 并 reload，失败自动恢复。
 - **四仓库统一全量发布**：本地运行 `pwsh -File scripts/deploy.ps1` 会按 lockfile

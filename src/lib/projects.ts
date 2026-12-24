@@ -15,7 +15,7 @@ export const projects: ProjectCard[] = [
     key: 'parking',
     title: { zh: '智慧停车数字孪生', en: '3D Smart Parking', ja: 'スマート駐車場デジタルツイン' },
     description: {
-      zh: '基于 Babylon.js 的全屏园区三维场景，按需展开车位占用、路线导览、告警工单与经营统计，支持桌面端与手机横屏触控操作。',
+      zh: '基于Babylon.js的全屏园区三维场景，按需展开车位占用、路线导览、告警工单与经营统计，支持桌面端与手机横屏触控操作。',
       en: 'A fullscreen Babylon.js 3D campus with on-demand overlays for bay occupancy, route guidance, alert work orders, and operations analytics across desktop and mobile.',
       ja: 'Babylon.jsによる全画面3D園区シーン。空き状況、経路案内、アラート作業票、運営集計をオーバーレイで表示し、PCとスマホ横画面のタッチ操作に対応。',
     },
@@ -26,7 +26,7 @@ export const projects: ProjectCard[] = [
   },
   {
     key: 'quant',
-    title: { zh: 'AI 量化研究舱', en: 'AI Quant Research Cockpit', ja: 'AIクオンツ研究コックピット' },
+    title: { zh: 'AI量化研究舱', en: 'AI Quant Research Cockpit', ja: 'AIクオンツ研究コックピット' },
     description: {
       zh: '整合行情、财报披露时点、新闻情绪、因子计算与滚动回测，支持按时间线核对每次信号依据与交易成本影响。',
       en: 'Combines market data, point-in-time financials, news sentiment, factor computation, and walk-forward backtests with timeline-level signal and cost checks.',
@@ -54,7 +54,7 @@ export const projects: ProjectCard[] = [
     key: 'cockpit',
     title: { zh: '企业智能座舱', en: 'Enterprise AI Cockpit', ja: 'エンタープライズAIコックピット' },
     description: {
-      zh: '集成混合知识检索、MCP 报表查询、状态图工作流与节点执行回放，在同一工作台完成带引用来源的业务问答与链路核查。',
+      zh: '集成混合知识检索、MCP报表查询、状态图工作流与节点执行回放，在同一工作台完成带引用来源的业务问答与链路核查。',
       en: 'Integrates hybrid knowledge retrieval, MCP report queries, state-graph workflows, and node execution replay for source-cited Q&A and trace inspection.',
       ja: 'ハイブリッド知識検索、MCPレポート照会、状態グラフによるワークフロー制御、ノード実行リプレイを備え、根拠付きの業務Q&Aと実行履歴の確認を一画面で実現。',
     },
