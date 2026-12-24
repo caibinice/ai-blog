@@ -214,6 +214,7 @@ img {
   color: var(--muted);
   font-size: 0.69rem;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .desktop-nav {
@@ -358,9 +359,16 @@ img {
   line-height: 0.98;
 }
 
+.hero-zh h1 {
+  font-size: clamp(2.25rem, min(3.75vw, 6.6vh), 3.65rem);
+  letter-spacing: -0.045em;
+  line-height: 1.18;
+}
+
 .hero-ja h1 {
-  font-size: clamp(3rem, min(5.3vw, 8.2vh), 5.2rem);
-  letter-spacing: -0.05em;
+  font-size: clamp(2.55rem, min(4.4vw, 7.2vh), 4.35rem);
+  letter-spacing: -0.045em;
+  line-height: 1.14;
   word-break: auto-phrase;
   overflow-wrap: anywhere;
 }
@@ -1556,8 +1564,12 @@ img {
     font-size: clamp(3.1rem, min(5.4vw, 9.3vh), 5.3rem);
   }
 
+  .hero-zh h1 {
+    font-size: clamp(2.2rem, min(3.65vw, 6.4vh), 3.55rem);
+  }
+
   .hero-ja h1 {
-    font-size: clamp(3rem, min(5vw, 8.2vh), 4.6rem);
+    font-size: clamp(2.5rem, min(4.2vw, 6.8vh), 4.05rem);
   }
 
   .hero-body {
@@ -1608,6 +1620,15 @@ img {
 
   .hero h1 {
     font-size: clamp(3rem, 15vw, 4.8rem);
+  }
+
+  .hero-zh h1 {
+    font-size: clamp(2.35rem, 9.8vw, 3.3rem);
+    line-height: 1.18;
+  }
+
+  .hero-break {
+    display: none;
   }
 
   .signal-visual {

@@ -1,7 +1,7 @@
 {
   "brand": "Fish",
   "tabBrand": "Fish",
-  "role": "Full-stack Architect · AI Agent Developer",
+  "role": "System Architect | Full-stack | AI FDE",
   "nav": {
     "home": "Home",
     "articles": "Articles",
@@ -11,11 +11,11 @@
   },
   "heroEyebrow": "SYSTEM ARCHITECTURE · AGENT ENGINEERING · PRODUCT",
   "heroTitle": "Unbound by tech stacks, building ideas into usable products.",
-  "heroBody": "I’m Fish. Trained in physics and scientific computing at the master’s level, I bring over a decade of software development and systems architecture experience. Today I focus on AI agents, data applications, and product engineering across enterprise systems, quantitative research, cross-border commerce, and Web3D—clarifying domain boundaries and turning complex needs into dependable, evolving systems.",
+  "heroBody": "I’m Fish, with an M.S. in Physics and over a decade of software engineering and systems architecture experience. Today I focus on AI agents, data applications, and end-to-end product delivery across enterprise systems, quantitative research, cross-border analytics, Web3D, and stateful AI digital humans—stepping directly into unfamiliar domains to map workflows and data boundaries into reliable, evolving production systems.",
   "location": "China",
   "currentFocus": "Current Focus",
-  "focusTitle": "Agent Orchestration, Retrieval & Architecture",
-  "focusBody": "Building verifiable systems across quantitative research, commerce analytics, and enterprise workflows through state-graph orchestration, hybrid retrieval, and runtime observability.",
+  "focusTitle": "Agent Orchestration, Memory & Architecture",
+  "focusBody": "Combining state-graph orchestration, memory governance, and runtime observability to bring LLM capabilities reliably into enterprise systems, data products, and interactive apps.",
   "readWriting": "Read Articles",
   "exploreProjects": "Explore Projects",
   "journalEyebrow": "Journal",

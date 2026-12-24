@@ -10,6 +10,7 @@ import { useLocale } from '../lib/useLocale'
 
 const { locale, t } = useLocale()
 const latest = computed(() => listArticles(locale.value).slice(-3).reverse())
+const heroTitleLines = computed(() => t.value.heroTitle.split('\n'))
 
 useHead(computed(() => ({
   meta: [
@@ -29,7 +30,11 @@ useHead(computed(() => ({
       <div class="hero-orb hero-orb-two" aria-hidden="true" />
       <div class="hero-copy">
         <p class="eyebrow"><Sparkles :size="15" /> {{ t.heroEyebrow }}</p>
-        <h1>{{ t.heroTitle }}</h1>
+        <h1>
+          <template v-for="(line, index) in heroTitleLines" :key="index">
+            <br v-if="index > 0" class="hero-break" />{{ line }}
+          </template>
+        </h1>
         <p class="hero-body">{{ t.heroBody }}</p>
         <div class="hero-actions">
           <RouterLink class="primary-button" :to="localizedPath(locale, '/articles')">
